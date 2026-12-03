@@ -53,6 +53,7 @@ static const uint8_t kNumPages = 6;
 enum UiSubPage {
   UI_SUB_PAGE_CLOCK,
   UI_SUB_PAGE_SETUP,
+  UI_SUB_PAGE_PRESETS,
 
   UI_SUB_PAGE_GATE,
   UI_SUB_PAGE_PATTERN,
@@ -77,6 +78,23 @@ enum UiSubPage {
   UI_SUB_PAGE_MIDI_IN,
 
   UI_SUB_PAGE_LAST
+};
+
+// Lines of the presets sub-page.
+enum PresetsLine {
+  PRESETS_LINE_SLOT,
+  PRESETS_LINE_LOAD,
+  PRESETS_LINE_SAVE,
+  PRESETS_NUM_LINES
+};
+
+// Shown instead of "click" after a click on load or save.
+enum PresetMessage {
+  PRESET_MESSAGE_NONE,
+  PRESET_MESSAGE_LOADED,
+  PRESET_MESSAGE_EMPTY,
+  PRESET_MESSAGE_CONFIRM,
+  PRESET_MESSAGE_SAVED
 };
 
 static const uint8_t kTitleSize = 11;
@@ -124,6 +142,8 @@ class Ui {
   static void EndEditing();
   static void PrintLine(uint8_t control_id, char* line_buffer);
   static void RedrawTitle();
+  static void OnPresetsClick();
+  static void PrintPresets(uint8_t line, char* buffer, uint8_t width);
   static void RedrawLine(uint8_t line);
   static void UpdateCalibrationMode();
   // Calibration guide: goes through all the calibration points.
@@ -144,6 +164,8 @@ class Ui {
   // Number of the current point, or 0 when the guide is not used.
   static uint8_t guide_step_;
   static uint8_t sub_page_;
+  static uint8_t preset_;
+  static uint8_t preset_message_;
   // Used to return to the same sub-page of each page, and to the same line.
   static uint8_t page_sub_page_[kNumPages];
   static int8_t sub_page_active_control_[UI_SUB_PAGE_LAST];
