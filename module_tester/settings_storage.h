@@ -53,6 +53,14 @@ class SettingsStorage {
   // loading are also done in the background, in this order.
   static void RequestSavePreset(uint8_t preset);
   static void RequestLoadPreset(uint8_t preset);
+  // Last sub-page used, shown at power-on. LoadPage returns 0xff if there is
+  // none. RequestSavePage does nothing if it has not changed.
+  static uint8_t LoadPage();
+  static inline void RequestSavePage(uint8_t page) {
+    if (page != page_) {
+      SavePage(page);
+    }
+  }
   static inline bool preset_used(uint8_t preset) {
     return used_presets_ & (1 << preset);
   }
@@ -64,6 +72,12 @@ class SettingsStorage {
   // Returns false if the settings are not valid: they are not changed.
   static bool Apply(const SettingsImage& image);
   static void StartWriting(uint8_t* address);
+
+  static void SavePage(uint8_t page);
+
+  static uint8_t page_;
+  static uint8_t page_position_;
+  static uint8_t page_write_index_;
 
   // Image being written.
   static SettingsImage image_;

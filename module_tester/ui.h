@@ -147,6 +147,8 @@ class Ui {
  private:
   static void ChangeSubPage(uint8_t sub_page);
   static void EndEditing();
+  // Restores the value.
+  static void CancelEditing();
   static void PrintLine(uint8_t control_id, char* line_buffer);
   static void RedrawTitle();
   static void OnPresetsClick();
@@ -175,6 +177,9 @@ class Ui {
   static uint8_t sub_page_;
   static uint8_t preset_;
   static uint8_t preset_message_;
+  // Value before it was edited.
+  static uint8_t previous_value_;
+  static uint32_t sub_page_time_;
   // Used to return to the same sub-page of each page, and to the same line.
   static uint8_t page_sub_page_[kNumPages];
   static int8_t sub_page_active_control_[UI_SUB_PAGE_LAST];

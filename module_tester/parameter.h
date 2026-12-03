@@ -103,6 +103,8 @@ struct Parameter {
   
   uint8_t Increment(uint8_t current_value, int8_t increment) const;
   void Format(uint8_t value, char prefix, char* buffer, uint8_t width) const;
+  // Same as Format, for a parameter which has no effect.
+  void FormatUnused(char* buffer, uint8_t width) const;
   static void PrintNote(uint8_t note, char* buffer);
   static void PrintVoltage(int16_t centivolts, char* buffer);
 };
@@ -117,6 +119,9 @@ class ParameterManager {
   static void SetValue(const Parameter& parameter, uint8_t value);
 
   static uint8_t GetValue(const Parameter& parameter);
+
+  // Returns false if the parameter has no effect, because of the others.
+  static bool IsUsed(uint8_t index);
 
   // Returns false if any parameter is outside of its range.
   static bool AllValid();
