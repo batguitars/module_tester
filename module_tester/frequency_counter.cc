@@ -47,6 +47,18 @@ uint32_t FrequencyCounter::current_interval_;
 uint16_t FrequencyCounter::current_num_measurements_;
 
 /* static */
+volatile bool FrequencyCounter::track_spread_;
+
+/* static */
+uint32_t FrequencyCounter::shortest_ = 0xffffffff;
+
+/* static */
+uint32_t FrequencyCounter::longest_;
+
+/* static */
+uint32_t FrequencyCounter::current_spread_;
+
+/* static */
 int16_t FrequencyCounter::stable_note_;
 
 /* static */
@@ -117,26 +129,48 @@ void FrequencyCounter::Print(char* buffer, uint8_t width) {
 }
 
 /* static */
+void FrequencyCounter::TrackSpread(uint32_t interval) {
+  if (interval < shortest_) {
+    shortest_ = interval;
+  }
+  if (interval > longest_) {
+    longest_ = interval;
+  }
+  if (!num_measurements_) {
+    // This was the last period of the measurement.
+    current_spread_ = longest_ - shortest_;
+    shortest_ = 0xffffffff;
+    longest_ = 0;
+  }
+}
+
+/* static */
 void FrequencyCounter::Restart() {
   ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
     interval_ = 0;
     num_measurements_ = 0;
     current_interval_ = 0;
     current_num_measurements_ = 0;
+    shortest_ = 0xffffffff;
+    longest_ = 0;
   }
 }
 
 /* static */
-float FrequencyCounter::Frequency() {
+float FrequencyCounter::Frequency(bool* steady) {
   uint32_t interval;
+  uint32_t spread;
   uint16_t num_measurements;
   ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
     interval = current_interval_;
     num_measurements = current_num_measurements_;
+    spread = current_spread_;
   }
   if (!interval || !num_measurements) {
     return 0.0f;
   }
+  // Within 1/16 of the period (100 cents).
+  *steady = spread <= (interval / num_measurements) >> 4;
   return F_CPU * static_cast<float>(num_measurements) /
       static_cast<float>(interval);
 }

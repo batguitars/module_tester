@@ -111,7 +111,12 @@ ISR(TIMER1_CAPT_vect) {
   previous_time = current_time;
   num_overflows = 0;
   frequency_counter.UpdateFrequencyMeasurement(interval);
-  cable_tester.OnAudioEdge(interval);
+  // The VCO tuner and the cable tester are never used at the same time.
+  if (frequency_counter.track_spread()) {
+    frequency_counter.TrackSpread(interval);
+  } else {
+    cable_tester.OnAudioEdge(interval);
+  }
 }
 
 ISR(TIMER1_OVF_vect) {

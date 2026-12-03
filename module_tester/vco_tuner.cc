@@ -36,14 +36,26 @@ namespace module_tester {
 using namespace avrlib;
 
 static const uint16_t kSettlingTimeMs = 300;
+// Without any signal.
 static const uint16_t kTimeoutMs = 2000;
+// For a pitch which is never steady.
+static const uint16_t kUnstableTimeoutMs = 4000;
+static const uint8_t kMaxReadings = 6;
+// Between two successive readings of a steady note, in cents.
+static const float kReadingTolerance = 5.0f;
 static const uint16_t kDriftPeriodMs = 1000;
-// 2V.
-static const uint8_t kDriftPoint = 4;
+// 2V, in the center.
+static const uint8_t kReferencePoint = 4;
+static const uint8_t kLastStep = kNumTuningPoints + 1;
+static const uint16_t kMaxDriftSeconds = 59999;  // 999:59
 // Fewer notes are not enough to tell how to adjust the VCO.
 static const uint8_t kMinAnalysisPoints = 5;
 // In cents per volt.
 static const float kScaleTolerance = 1.0f;
+// The pitch does not follow the CV: less than 10% of 1200 cents per volt.
+static const float kNoCvScaleError = -1080.0f;
+// Above this, the VCO is not drifting, it is being adjusted.
+static const float kMaxMoved = 20.0f;
 // As a pitch, this would be exactly 1Hz.
 static const float kNoPitch = 0.0f;
 
@@ -60,7 +72,31 @@ uint8_t VcoTuner::point_;
 uint32_t VcoTuner::start_time_;
 
 /* static */
-float VcoTuner::pitch_[kNumTuningPoints];
+uint8_t VcoTuner::num_readings_;
+
+/* static */
+float VcoTuner::previous_pitch_;
+
+/* static */
+uint8_t VcoTuner::step_;
+
+/* static */
+VcoTunerStatus VcoTuner::reference_status_;
+
+/* static */
+float VcoTuner::reference_;
+
+/* static */
+uint32_t VcoTuner::reference_time_;
+
+/* static */
+float VcoTuner::error_[kNumTuningPoints];
+
+/* static */
+uint16_t VcoTuner::error_time_[kNumTuningPoints];
+
+/* static */
+VcoTunerStatus VcoTuner::status_[kNumTuningPoints];
 
 /* static */
 bool VcoTuner::analyzed_;
@@ -73,6 +109,18 @@ float VcoTuner::worst_error_;
 
 /* static */
 uint8_t VcoTuner::worst_point_;
+
+/* static */
+float VcoTuner::moved_;
+
+/* static */
+bool VcoTuner::ends_valid_;
+
+/* static */
+float VcoTuner::low_error_;
+
+/* static */
+float VcoTuner::high_error_;
 
 /* static */
 float VcoTuner::drift_reference_;
@@ -104,24 +152,32 @@ static float Clip(float cents) {
 void VcoTuner::StartMeasurement(uint8_t point) {
   point_ = point;
   measuring_ = false;
+  num_readings_ = 0;
   start_time_ = milliseconds();
   signal_generator.set_tuning_level(true, point);
 }
 
 /* static */
+void VcoTuner::StartStep(uint8_t step) {
+  step_ = step;
+  StartMeasurement(
+      step == 0 || step == kLastStep ? kReferencePoint : step - 1);
+}
+
+/* static */
 void VcoTuner::Start(VcoTunerMode mode) {
   mode_ = mode;
+  frequency_counter.set_track_spread(true);
   if (mode == VCO_TUNER_TUNE) {
-    for (uint8_t i = 0; i < kNumTuningPoints; ++i) {
-      pitch_[i] = kNoPitch;
-    }
+    memset(status_, VCO_TUNER_NOT_MEASURED, sizeof(status_));
+    reference_status_ = VCO_TUNER_NOT_MEASURED;
     analyzed_ = false;
-    StartMeasurement(0);
+    StartStep(0);
   } else {
     drift_reference_ = kNoPitch;
     drift_seconds_ = 0;
     drift_signal_ = false;
-    StartMeasurement(kDriftPoint);
+    StartMeasurement(kReferencePoint);
   }
 }
 
@@ -145,6 +201,7 @@ void VcoTuner::OnClick(uint8_t line) {
 /* static */
 void VcoTuner::Stop() {
   mode_ = VCO_TUNER_OFF;
+  frequency_counter.set_track_spread(false);
   signal_generator.set_tuning_level(false, 0);
 }
 
@@ -164,31 +221,75 @@ void VcoTuner::Tick() {
     }
     return;
   }
-  float frequency = frequency_counter.Frequency();
-  if (frequency != 0.0f || elapsed >= kTimeoutMs) {
-    float pitch = frequency != 0.0f ?
-        (1200.0f / 0.69314718f) * logf(frequency) : kNoPitch;
-    if (mode_ == VCO_TUNER_TUNE) {
-      UpdateTuning(pitch);
-    } else {
-      UpdateDrift(pitch);
+  bool steady = false;
+  float frequency = frequency_counter.Frequency(&steady);
+  if (frequency == 0.0f) {
+    if (elapsed >= (num_readings_ ? kUnstableTimeoutMs : kTimeoutMs)) {
+      OnMeasurement(VCO_TUNER_NO_SIGNAL, kNoPitch);
     }
+    return;
+  }
+  float pitch = (1200.0f / 0.69314718f) * logf(frequency);
+  ++num_readings_;
+  if (mode_ == VCO_TUNER_DRIFT) {
+    OnMeasurement(steady ? VCO_TUNER_OK : VCO_TUNER_UNSTABLE, pitch);
+    return;
+  }
+  // Two successive readings must agree.
+  if (steady && previous_pitch_ != kNoPitch && num_readings_ > 1 &&
+      fabs(pitch - previous_pitch_) <= kReadingTolerance) {
+    OnMeasurement(VCO_TUNER_OK, 0.5f * (pitch + previous_pitch_));
+  } else if (num_readings_ >= kMaxReadings || elapsed >= kUnstableTimeoutMs) {
+    OnMeasurement(VCO_TUNER_UNSTABLE, kNoPitch);
+  } else {
+    previous_pitch_ = steady ? pitch : kNoPitch;
+    frequency_counter.Restart();
   }
 }
 
 /* static */
-void VcoTuner::UpdateTuning(float pitch) {
-  pitch_[point_] = pitch;
-  uint8_t next = point_ + 1;
-  if (next == kNumTuningPoints) {
-    Analyze();
-    next = 0;
+void VcoTuner::OnMeasurement(VcoTunerStatus status, float pitch) {
+  if (mode_ == VCO_TUNER_TUNE) {
+    UpdateTuning(status, pitch);
+  } else {
+    UpdateDrift(status, pitch);
   }
-  StartMeasurement(next);
 }
 
 /* static */
-void VcoTuner::Analyze() {
+void VcoTuner::UpdateTuning(VcoTunerStatus status, float pitch) {
+  uint32_t now = milliseconds();
+  if (step_ == 0 || step_ == kLastStep) {
+    reference_status_ = status;
+    if (status != VCO_TUNER_OK) {
+      // Nothing can be measured without a reference: try again.
+      memset(status_, VCO_TUNER_NOT_MEASURED, sizeof(status_));
+      analyzed_ = false;
+      StartStep(0);
+      return;
+    }
+    if (step_ == kLastStep) {
+      Analyze(pitch - reference_, now - reference_time_);
+    }
+    reference_ = pitch;
+    reference_time_ = now;
+    StartStep(1);
+    return;
+  }
+  status_[point_] = status;
+  error_[point_] = pitch - reference_ -
+      600.0f * (static_cast<int8_t>(point_) - kReferencePoint);
+  error_time_[point_] = now - reference_time_;
+  StartStep(step_ + 1);
+}
+
+/* static */
+void VcoTuner::Analyze(float drift, uint32_t duration) {
+  // Removes the drift during the pass, if it is small enough to be one.
+  moved_ = drift;
+  if (fabs(drift) > kMaxMoved) {
+    drift = 0.0f;
+  }
   // Least-squares line through all the notes. This is less sensitive to the
   // resolution of the DAC than the comparison of two notes.
   float n = 0.0f;
@@ -196,20 +297,15 @@ void VcoTuner::Analyze() {
   float sum_y = 0.0f;
   float sum_xx = 0.0f;
   float sum_xy = 0.0f;
-  float reference = 0.0f;
   worst_error_ = 0.0f;
-  worst_point_ = 0;
+  worst_point_ = kReferencePoint;
   for (uint8_t i = 0; i < kNumTuningPoints; ++i) {
-    if (pitch_[i] == kNoPitch) {
+    if (status_[i] != VCO_TUNER_OK) {
       continue;
     }
+    error_[i] -= drift * error_time_[i] / duration;
     float x = 0.5f * i;
-    // Error relative to 1V/octave: small numbers, for accuracy.
-    float y = pitch_[i] - 1200.0f * x;
-    if (n == 0.0f) {
-      reference = y;
-    }
-    y -= reference;
+    float y = error_[i];
     if (fabs(y) > fabs(worst_error_)) {
       worst_error_ = y;
       worst_point_ = i;
@@ -220,17 +316,20 @@ void VcoTuner::Analyze() {
     sum_xx += x * x;
     sum_xy += x * y;
   }
-  // The errors are all relative to the 0V note.
-  analyzed_ = n >= kMinAnalysisPoints && pitch_[0] != kNoPitch;
+  analyzed_ = n >= kMinAnalysisPoints;
   if (analyzed_) {
     scale_error_ = (n * sum_xy - sum_x * sum_y) /
         (n * sum_xx - sum_x * sum_x);
   }
+  ends_valid_ = status_[0] == VCO_TUNER_OK &&
+      status_[kNumTuningPoints - 1] == VCO_TUNER_OK;
+  low_error_ = error_[0];
+  high_error_ = error_[kNumTuningPoints - 1];
 }
 
 /* static */
-void VcoTuner::UpdateDrift(float pitch) {
-  drift_signal_ = pitch != kNoPitch;
+void VcoTuner::UpdateDrift(VcoTunerStatus status, float pitch) {
+  drift_signal_ = status == VCO_TUNER_OK;
   if (drift_signal_) {
     if (drift_reference_ == kNoPitch) {
       drift_reference_ = pitch;
@@ -246,9 +345,10 @@ void VcoTuner::UpdateDrift(float pitch) {
     }
   }
   if (drift_reference_ != kNoPitch) {
-    drift_seconds_ = (milliseconds() - drift_start_time_) / 1000;
+    uint32_t seconds = (milliseconds() - drift_start_time_) / 1000;
+    drift_seconds_ = seconds > kMaxDriftSeconds ? kMaxDriftSeconds : seconds;
   }
-  StartMeasurement(kDriftPoint);
+  StartMeasurement(kReferencePoint);
 }
 
 /* static */
@@ -277,8 +377,9 @@ void VcoTuner::Print(uint8_t line, char* buffer, uint8_t width) {
     case VCO_TUNER_LINE_WORST:
       name_size = 5;
       if (analyzed_) {
-        sprintf_P(buffer, PSTR("worst%+.0fct %d.%dV"), Clip(worst_error_),
-            worst_point_ >> 1, worst_point_ & 1 ? 5 : 0);
+        // No room for the space with 3 digits.
+        sprintf_P(buffer, PSTR("worst%+.0fct%s%d.%dV"), Clip(worst_error_),
+            fabs(worst_error_) < 99.0f ? " " : "", worst_point_ >> 1, worst_point_ & 1 ? 5 : 0);
       } else {
         strcpy_P(buffer, PSTR("worst----"));
       }
@@ -287,7 +388,14 @@ void VcoTuner::Print(uint8_t line, char* buffer, uint8_t width) {
     case VCO_TUNER_LINE_ADJUST:
       name_size = 6;
       if (!analyzed_) {
-        strcpy_P(buffer, PSTR("adjust----"));
+        strcpy_P(buffer,
+            reference_status_ == VCO_TUNER_NO_SIGNAL ? PSTR("adjustno signal") :
+            (reference_status_ == VCO_TUNER_UNSTABLE ? PSTR("adjustunstable") :
+             PSTR("adjust----")));
+      } else if (scale_error_ < kNoCvScaleError) {
+        strcpy_P(buffer, PSTR("adjustno CV?"));
+      } else if (fabs(moved_) > kMaxMoved) {
+        strcpy_P(buffer, PSTR("adjustmoving"));
       } else if (scale_error_ > kScaleTolerance) {
         // Too many cents per volt.
         strcpy_P(buffer, PSTR("adjustscale dn"));
@@ -295,6 +403,24 @@ void VcoTuner::Print(uint8_t line, char* buffer, uint8_t width) {
         strcpy_P(buffer, PSTR("adjustscale up"));
       } else {
         strcpy_P(buffer, PSTR("adjustscale ok"));
+      }
+      break;
+
+    case VCO_TUNER_LINE_ENDS:
+      if (analyzed_ && ends_valid_) {
+        sprintf_P(buffer, PSTR("ends%+.0f/%+.0fct"),
+            Clip(low_error_), Clip(high_error_));
+      } else {
+        strcpy_P(buffer, PSTR("ends----"));
+      }
+      break;
+
+    case VCO_TUNER_LINE_MOVED:
+      name_size = 5;
+      if (analyzed_) {
+        sprintf_P(buffer, PSTR("moved%+.1fct"), Clip(moved_));
+      } else {
+        strcpy_P(buffer, PSTR("moved----"));
       }
       break;
 
@@ -331,15 +457,16 @@ void VcoTuner::Print(uint8_t line, char* buffer, uint8_t width) {
       {
         uint8_t point = line - VCO_TUNER_LINE_POINTS;
         sprintf_P(buffer, PSTR("%d.%dV----"), point >> 1, point & 1 ? 5 : 0);
-        if (pitch_[point] != kNoPitch && pitch_[0] != kNoPitch) {
-          if (point == 0) {
+        if (point == kReferencePoint) {
+          if (reference_status_ == VCO_TUNER_OK) {
             sprintf_P(buffer + 4, PSTR("%.2fHz"),
-                expf(pitch_[0] * (0.69314718f / 1200.0f)));
-          } else {
-            // Error relative to exact octaves above the 0V note.
-            sprintf_P(buffer + 4, PSTR("%+.1fct"),
-                Clip(pitch_[point] - pitch_[0] - 600.0f * point));
+                expf(reference_ * (0.69314718f / 1200.0f)));
           }
+        } else if (status_[point] == VCO_TUNER_OK) {
+          // Error relative to exact octaves from the reference note.
+          sprintf_P(buffer + 4, PSTR("%+.1fct"), Clip(error_[point]));
+        } else if (status_[point] == VCO_TUNER_UNSTABLE) {
+          strcpy_P(buffer + 4, PSTR("unstable"));
         }
       }
       break;
