@@ -18,15 +18,14 @@
 
 #include "avrlib/base.h"
 #include "avrlib/devices/buffered_display.h"
-#include "avrlib/devices/hd44780_lcd.h"
 #include "avrlib/gpio.h"
 #include "avrlib/parallel_io.h"
 
 #include "module_tester/hardware_config.h"
+#include "module_tester/hd44780_lcd.h"
 
 using avrlib::BufferedDisplay;
 using avrlib::Gpio;
-using avrlib::Hd44780Lcd;
 using avrlib::PARALLEL_NIBBLE_HIGH;
 using avrlib::PARALLEL_NIBBLE_LOW;
 using avrlib::ParallelPort;

@@ -13,7 +13,6 @@ See [MANUAL.md](MANUAL.md) for all the functions.
 The firmware can be built for the ATmega644 (default) or the ATmega644P:
 
     git submodule update --init avrlib
-    make -f module_tester/chip.mk patch_avrlib
     make               # ATmega644
     make CHIP=644p     # ATmega644P
 
