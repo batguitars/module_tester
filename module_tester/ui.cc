@@ -95,6 +95,7 @@ uint8_t Ui::preset_message_;
 uint8_t Ui::page_sub_page_[kNumPages];
 int8_t Ui::sub_page_active_control_[UI_SUB_PAGE_LAST];
 int8_t Ui::sub_page_scrolling_[UI_SUB_PAGE_LAST];
+const prog_char* Ui::message_;
 bool Ui::title_visible_;
 uint32_t Ui::title_time_;
 bool Ui::gate_;
@@ -291,10 +292,12 @@ void Ui::OnClick() {
 
     case UI_SUB_PAGE_CLOCK_IN:
       pulse_counter.RestartAnalysis();
+      ShowMessage(PSTR("RESTARTED"));
       return;
 
     case UI_SUB_PAGE_DELAY:
       pulse_counter.RestartLatencyStatistics();
+      ShowMessage(PSTR("RESTARTED"));
       return;
 
     case UI_SUB_PAGE_CABLE_TEST:
@@ -394,6 +397,11 @@ void Ui::OnIncrement(int8_t increment) {
 void Ui::RedrawTitle() {
   // Title, and number of the sub-page, for example "TUNER        2/4".
   char line_buffer[kLcdWidth + 1];
+  if (message_) {
+    strcpy_P(line_buffer, message_);
+    display.Print(0, line_buffer);
+    return;
+  }
   uint8_t first = FirstSubPage(page_);
   uint8_t count = 0;
   while (first + count < UI_SUB_PAGE_LAST &&
@@ -516,12 +524,63 @@ void Ui::PrintLine(uint8_t control_id, char* line_buffer) {
 }
 
 /* static */
+LineType Ui::GetLineType(uint8_t control_id) {
+  switch (sub_page_) {
+    case UI_SUB_PAGE_SETUP:
+      return page_info_.first_parameter + control_id == PRM_RESET_SETTINGS ?
+          LINE_TYPE_ACTION : LINE_TYPE_EDIT;
+
+    case UI_SUB_PAGE_PRESETS:
+      return control_id == PRESETS_LINE_SLOT ?
+          LINE_TYPE_EDIT : LINE_TYPE_ACTION;
+
+    case UI_SUB_PAGE_BURST:
+      return page_info_.first_parameter + control_id == PRM_GATE_FIRE ?
+          LINE_TYPE_ACTION : LINE_TYPE_EDIT;
+
+    case UI_SUB_PAGE_CALIBRATE:
+      return IsCalibrationGuideLine(control_id) ?
+          LINE_TYPE_ACTION : LINE_TYPE_EDIT;
+
+    case UI_SUB_PAGE_FREQUENCY:
+      return control_id == 0 ? LINE_TYPE_EDIT : LINE_TYPE_READ_ONLY;
+
+    case UI_SUB_PAGE_TUNER:
+    case UI_SUB_PAGE_DRIFT:
+    case UI_SUB_PAGE_CABLE_TEST:
+      return control_id == 0 ? LINE_TYPE_ACTION : LINE_TYPE_READ_ONLY;
+
+    case UI_SUB_PAGE_CLOCK_IN:
+    case UI_SUB_PAGE_DELAY:
+      return LINE_TYPE_ACTION;
+
+    case UI_SUB_PAGE_POINTS:
+    case UI_SUB_PAGE_MIDI_IN:
+      return LINE_TYPE_READ_ONLY;
+
+    default:
+      return LINE_TYPE_EDIT;
+  }
+}
+
+/* static */
 void Ui::PrintCursor(uint8_t control_id, char* line_buffer) {
   if (control_id != active_control_) {
+    bool above = scrolling_ > 0;
+    bool below = scrolling_ + kLcdHeight < page_info_.num_lines;
+    if (above && below) {
+      line_buffer[0] = kScrollUpDown;
+    } else if (above) {
+      line_buffer[0] = kScrollUp;
+    } else if (below) {
+      line_buffer[0] = kScrollDown;
+    }
     return;
   }
   if (!editing_) {
-    line_buffer[0] = '>';
+    LineType type = GetLineType(control_id);
+    line_buffer[0] = type == LINE_TYPE_EDIT ? '>' :
+        (type == LINE_TYPE_ACTION ? kActionCursor : kReadOnlyCursor);
   } else if (page_ >= UI_PAGE_AUDIO_IN) {
     // Between the name and the value, if there is room. The parameters of the
     // output pages are already marked.
@@ -583,6 +642,13 @@ void Ui::ChangeSubPage(uint8_t sub_page) {
   memcpy_P(&page_info_, &sub_pages[sub_page], sizeof(SubPageInfo));
   active_control_ = sub_page_active_control_[sub_page];
   scrolling_ = sub_page_scrolling_[sub_page];
+  ShowMessage(NULL);
+}
+
+/* static */
+void Ui::ShowMessage(const prog_char* message) {
+  // NULL shows the title.
+  message_ = message;
   title_visible_ = true;
   title_time_ = milliseconds();
 }

@@ -34,6 +34,12 @@ using avrlib::PortD;
 
 namespace module_tester {
 
+// Custom characters.
+static const char kScrollUp = 0x02;
+static const char kScrollDown = 0x03;
+static const char kScrollUpDown = 0x04;
+static const char kActionCursor = 0x05;
+static const char kReadOnlyCursor = 0x06;
 static const uint8_t kDelimiter = 0x07;
 
 typedef Hd44780Lcd<

@@ -10,6 +10,10 @@ done. Settings are saved when you finish editing. Turn the encoder faster to cha
 current page ends editing instead. On some lines a click starts or stops something
 (marked **click** below). Each page opens at the sub-page and line where you left it.
 
+The mark at the left of the selected line shows what a click does: `>` edits the value,
+a filled triangle does something (start, stop, load...), and a hollow one does nothing. The arrow at
+the left of the other line shows that there are more lines above or below.
+
 | Button | Sub-pages |
 |---|---|
 | Clock out | CLOCK, SETUP, PRESETS |
