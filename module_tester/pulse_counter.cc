@@ -235,7 +235,8 @@ void PulseCounter::PrintLatency(
   avrlib::AlignRight(buffer + 4, width - 4);
 }
 
-static const prog_char analysis_names[] PROGMEM = "avg.jit.min.max.";
+static const prog_char analysis_names[] PROGMEM =
+    "avg.\0  jitter\0min.\0  max.\0  ";
 
 /* static */
 void PulseCounter::PrintAnalysis(uint8_t line, char* buffer, uint8_t width) {
@@ -249,9 +250,10 @@ void PulseCounter::PrintAnalysis(uint8_t line, char* buffer, uint8_t width) {
     shortest = analysis_min_;
     longest = analysis_max_;
   }
-  memcpy_P(buffer, analysis_names + 4 * line, 4);
+  strcpy_P(buffer, analysis_names + 7 * line);
+  uint8_t length = strlen(buffer);
   if (!count) {
-    strcpy_P(buffer + 4, PSTR("----"));
+    strcpy_P(buffer + length, PSTR("----"));
   } else {
     const float kMsPerTick = 1000.0f * 510.0f / F_CPU;
     float average = kMsPerTick * static_cast<float>(sum) /
@@ -269,12 +271,17 @@ void PulseCounter::PrintAnalysis(uint8_t line, char* buffer, uint8_t width) {
         data_.unit >= PULSE_COUNTER_UNIT_BPM_1) {
       uint8_t divider = pgm_read_byte(
           bpm_divider + data_.unit - PULSE_COUNTER_UNIT_BPM_1);
-      sprintf_P(buffer + 4, PSTR("%.2fbpm"), 60000.0f / average / divider);
+      sprintf_P(buffer + length, PSTR("%.2fbpm"), 60000.0f / average / divider);
     } else {
-      sprintf_P(buffer + 4, PSTR("%.2fms"), value);
+      // The jitter has less room: fewer decimals for long times.
+      const prog_char* format = PSTR("%.2fms");
+      if (line == CLOCK_ANALYSIS_LINE_JITTER && value >= 999.99f) {
+        format = value < 9999.9f ? PSTR("%.1fms") : PSTR("%.0fms");
+      }
+      sprintf_P(buffer + length, format, value);
     }
   }
-  avrlib::AlignRight(buffer + 4, width - 4);
+  avrlib::AlignRight(buffer + length, width - length);
 }
 
 /*extern */
