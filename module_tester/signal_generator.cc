@@ -205,6 +205,17 @@ void SignalGenerator::TickCalibrationSave() {
 }
 
 /* static */
+uint8_t SignalGenerator::NumUntrimmedPoints() {
+  uint8_t n = 0;
+  for (uint8_t i = 0; i < kCvCalibrationNumPoints; ++i) {
+    if (cv_calibration_trim_[i] == 128) {
+      ++n;
+    }
+  }
+  return n;
+}
+
+/* static */
 void SignalGenerator::ResetSettings() {
   memcpy_P(&data_, &init_settings, sizeof(SignalGeneratorSettings));
   data_.cv_calibration.trim = cv_calibration_trim_[data_.cv_calibration.point];

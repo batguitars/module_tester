@@ -43,6 +43,15 @@ struct PulseCounterSettings {
   PulseCounterDurationUnit duration_unit;
 };
 
+// Lines of the clock analysis.
+enum ClockAnalysisLine {
+  CLOCK_ANALYSIS_LINE_AVERAGE,
+  CLOCK_ANALYSIS_LINE_MIN,
+  CLOCK_ANALYSIS_LINE_MAX,
+  CLOCK_ANALYSIS_LINE_JITTER,
+  CLOCK_ANALYSIS_NUM_LINES
+};
+
 enum PulseCounterParameter {
   PC_PARAMETER_UNIT,
   PC_PARAMETER_DURATION_UNIT,
@@ -58,6 +67,7 @@ class PulseCounter {
     duration_ += duration;
     period_ += period;
     ++num_measurements_;
+    UpdateAnalysis(period);
 
     if (period_ > (F_CPU / 510 / 2)) {
       current_duration_ = duration_;
@@ -75,6 +85,10 @@ class PulseCounter {
   static void PrintPeriod(char* buffer, uint8_t width);
   static void PrintDuration(char* buffer, uint8_t width);
   static void PrintLatency(char* buffer, uint8_t width);
+
+  // Clock analysis: statistics of all the periods since this was called.
+  static void RestartAnalysis();
+  static void PrintAnalysis(uint8_t line, char* buffer, uint8_t width);
 
   // Delay between a rising edge on the gate output and the next one on the
   // gate input. The methods below are called by the DAC interrupt.
@@ -96,6 +110,26 @@ class PulseCounter {
   }
 
  private:
+  static inline void UpdateAnalysis(uint32_t period) {
+    if (!analysis_started_) {
+      // The first edge only starts the first period.
+      analysis_started_ = true;
+      return;
+    }
+    // Stop before an overflow (30 hours).
+    if (analysis_sum_ >= 0xf0000000) {
+      return;
+    }
+    analysis_sum_ += period;
+    ++analysis_count_;
+    if (period < analysis_min_) {
+      analysis_min_ = period;
+    }
+    if (period > analysis_max_) {
+      analysis_max_ = period;
+    }
+  }
+
   static PulseCounterSettings data_;
    
   static uint32_t duration_;
@@ -107,6 +141,12 @@ class PulseCounter {
   static uint16_t current_num_measurements_;
 
   // In DAC interrupt ticks (25.5us).
+  static bool analysis_started_;
+  static uint32_t analysis_sum_;
+  static uint32_t analysis_count_;
+  static uint32_t analysis_min_;
+  static uint32_t analysis_max_;
+
   static const uint16_t kNoLatency = 0xffff;
   static uint16_t latency_;
   static uint16_t latency_timer_;

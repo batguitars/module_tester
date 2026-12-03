@@ -223,6 +223,10 @@ void VcoTuner::Tick() {
   }
   bool steady = false;
   float frequency = frequency_counter.Frequency(&steady);
+  if (frequency_counter.overloaded()) {
+    OnMeasurement(VCO_TUNER_TOO_HIGH, kNoPitch);
+    return;
+  }
   if (frequency == 0.0f) {
     if (elapsed >= (num_readings_ ? kUnstableTimeoutMs : kTimeoutMs)) {
       OnMeasurement(VCO_TUNER_NO_SIGNAL, kNoPitch);
@@ -391,7 +395,8 @@ void VcoTuner::Print(uint8_t line, char* buffer, uint8_t width) {
         strcpy_P(buffer,
             reference_status_ == VCO_TUNER_NO_SIGNAL ? PSTR("adjustno signal") :
             (reference_status_ == VCO_TUNER_UNSTABLE ? PSTR("adjustunstable") :
-             PSTR("adjust----")));
+             (reference_status_ == VCO_TUNER_TOO_HIGH ?
+              PSTR("adjusttoo high") : PSTR("adjust----"))));
       } else if (scale_error_ < kNoCvScaleError) {
         strcpy_P(buffer, PSTR("adjustno CV?"));
       } else if (fabs(moved_) > kMaxMoved) {
@@ -467,6 +472,8 @@ void VcoTuner::Print(uint8_t line, char* buffer, uint8_t width) {
           sprintf_P(buffer + 4, PSTR("%+.1fct"), Clip(error_[point]));
         } else if (status_[point] == VCO_TUNER_UNSTABLE) {
           strcpy_P(buffer + 4, PSTR("unstable"));
+        } else if (status_[point] == VCO_TUNER_TOO_HIGH) {
+          strcpy_P(buffer + 4, PSTR("too high"));
         }
       }
       break;

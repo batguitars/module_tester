@@ -20,6 +20,7 @@
 #include "module_tester/frequency_counter.h"
 
 #include <stdio.h>
+#include <string.h>
 #include <math.h>
 
 #include <avr/pgmspace.h>
@@ -45,6 +46,9 @@ uint32_t FrequencyCounter::current_interval_;
 
 /* static */
 uint16_t FrequencyCounter::current_num_measurements_;
+
+/* static */
+volatile bool FrequencyCounter::overloaded_;
 
 /* static */
 volatile bool FrequencyCounter::track_spread_;
@@ -124,6 +128,9 @@ void FrequencyCounter::Print(char* buffer, uint8_t width) {
       }
     }
     sprintf(buffer, "int.%d", note_interval_);
+  }
+  if (overloaded_) {
+    strcpy_P(buffer + 4, PSTR("too high"));
   }
   avrlib::AlignRight(buffer + 4, width - 4);
 }

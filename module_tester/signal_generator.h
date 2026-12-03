@@ -440,6 +440,8 @@ class SignalGenerator {
   // Restores the default settings, but not the calibration.
   static void ResetSettings();
   static void SyncCalibration();
+  // Number of points which have a trim of 0: probably not calibrated.
+  static uint8_t NumUntrimmedPoints();
   static inline bool cv_calibration_mode() {
     return cv_calibration_mode_;
   }
