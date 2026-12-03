@@ -44,3 +44,9 @@ build
 *_BETA.sch
 *_beta.brd
 *_BETA.brd
+
+# Local chat logs and scratch output
+/*_Claude*.txt
+/*_Chat*.txt
+/a.txt
+/module_tester.size
