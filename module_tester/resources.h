@@ -120,40 +120,89 @@ extern const prog_uint8_t wav_bandlimited_triangle_5[] PROGMEM;
 #define STR_1OCT_ARP 41  // 1oct arp
 #define STR_2OCT_ARP 42  // 2oct arp
 #define STR_CHRM_SCL 43  // chrm.scl
-#define STR_C1_NOTE 44  // c1 note
-#define STR_C3_NOTE 45  // c3 note
-#define STR__OFF 46  // off
-#define STR__GATE 47  // gate
-#define STR_TRIGGER 48  // trigger
-#define STR___OFF 49  // off
-#define STR__NOTE 50  // note
-#define STR_VELOCITY 51  // velocity
-#define STR_PTCHBEND 52  // ptchbend
-#define STR_MODWHEEL 53  // modwheel
-#define STR_SAW 54  // saw
-#define STR__SQUARE 55  // square
-#define STR__TRIANGLE 56  // triangle
-#define STR__SINE 57  // sine
-#define STR_NOISE 58  // noise
-#define STR_10HZ 59  // 10Hz
-#define STR_20HZ 60  // 20Hz
-#define STR_50HZ 61  // 50Hz
-#define STR_100HZ 62  // 100Hz
-#define STR_200HZ 63  // 200Hz
-#define STR_500HZ 64  // 500Hz
-#define STR_1_0KHZ 65  // 1.0kHz
-#define STR_2_0KHZ 66  // 2.0kHz
-#define STR_5_0KHZ 67  // 5.0kHz
-#define STR_11V 68  // 1V
-#define STR_12V 69  // 2V
-#define STR_15V 70  // 5V
-#define STR_S1V 71  // +1V
-#define STR_S2V 72  // +2V
-#define STR_S5V 73  // +5V
-#define STR____OFF 74  // off
-#define STR___NOTE 75  // note
-#define STR___GATE 76  // gate
-#define STR__ON 77  // on
+#define STR_MAJ_SCL 44  // maj.scl
+#define STR_MIN_SCL 45  // min.scl
+#define STR_MAJ_PENT 46  // maj.pent
+#define STR_MIN_PENT 47  // min.pent
+#define STR_C1_NOTE 48  // c1 note
+#define STR_C3_NOTE 49  // c3 note
+#define STR_FIXED 50  // fixed
+#define STR__OFF 51  // off
+#define STR__GATE 52  // gate
+#define STR_TRIGGER 53  // trigger
+#define STR_ATT_DEC 54  // att/dec
+#define STR___OFF 55  // off
+#define STR__NOTE 56  // note
+#define STR_VELOCITY 57  // velocity
+#define STR_PTCHBEND 58  // ptchbend
+#define STR_MODWHEEL 59  // modwheel
+#define STR_SAW 60  // saw
+#define STR__SQUARE 61  // square
+#define STR__TRIANGLE 62  // triangle
+#define STR__SINE 63  // sine
+#define STR_NOISE 64  // noise
+#define STR_10HZ 65  // 10Hz
+#define STR_20HZ 66  // 20Hz
+#define STR_50HZ 67  // 50Hz
+#define STR_100HZ 68  // 100Hz
+#define STR_200HZ 69  // 200Hz
+#define STR_500HZ 70  // 500Hz
+#define STR_1_0KHZ 71  // 1.0kHz
+#define STR_2_0KHZ 72  // 2.0kHz
+#define STR_5_0KHZ 73  // 5.0kHz
+#define STR_11V 74  // 1V
+#define STR_12V 75  // 2V
+#define STR_15V 76  // 5V
+#define STR_S1V 77  // +1V
+#define STR_S2V 78  // +2V
+#define STR_S5V 79  // +5V
+#define STR____OFF 80  // off
+#define STR___NOTE 81  // note
+#define STR___GATE 82  // gate
+#define STR__ON 83  // on
+#define STR_CAL_PT 84  // cal pt
+#define STR_TRIM 85  // trim
+#define STR_LEVEL 86  // level
+#define STR_ATTACK 87  // attack
+#define STR_DECAY 88  // decay
+#define STR_RANDOM 89  // random
+#define STR_DIVIDE 90  // divide
+#define STR_SWING 91  // swing
+#define STR_SOURCE 92  // source
+#define STR_STEPS 93  // steps
+#define STR_FILLS 94  // fills
+#define STR_PROB_ 95  // prob.
+#define STR_BURST 96  // burst
+#define STR_FIRE 97  // fire
+#define STR_STEP 98  // step
+#define STR_ROOT 99  // root
+#define STR_OCTAVE 100  // octave
+#define STR_GLIDE 101  // glide
+#define STR_SWEEP 102  // sweep
+#define STR______OFF 103  // off
+#define STR__1MS 104  // 1ms
+#define STR__2MS 105  // 2ms
+#define STR__5MS 106  // 5ms
+#define STR___10MS 107  // 10ms
+#define STR__20MS 108  // 20ms
+#define STR__50MS 109  // 50ms
+#define STR__100MS 110  // 100ms
+#define STR__200MS 111  // 200ms
+#define STR__500MS 112  // 500ms
+#define STR__1S 113  // 1s
+#define STR__2S 114  // 2s
+#define STR__5S 115  // 5s
+#define STR_______OFF 116  // off
+#define STR____1S 117  // 1s
+#define STR____2S 118  // 2s
+#define STR____5S 119  // 5s
+#define STR____10S 120  // 10s
+#define STR___PERIOD 121  // period
+#define STR_CV_STEP 122  // cv step
+#define STR_MANUAL 123  // manual
+#define STR____PERIOD 124  // period
+#define STR_GATE_IN 125  // gate in
+#define STR_CLICK 126  // click
 #define LUT_AUDIO_MIDI_NOTE 0
 #define LUT_AUDIO_MIDI_NOTE_SIZE 137
 #define LUT_ENVELOPE 1

@@ -16,7 +16,9 @@ MCU_NAME       = 644
 TARGET         = module_tester
 PACKAGES       = avrlib module_tester
 RESOURCES      = module_tester/resources
-EXTRA_DEFINES  = -DDISABLE_DEFAULT_UART_RX_ISR
+# Speed matters more than size here: with -Os, there is not enough CPU time to
+# render both the audio and the CV.
+EXTRA_DEFINES  = -DDISABLE_DEFAULT_UART_RX_ISR -O2
 EXTRA_LD_FLAGS = ,-u,vfprintf -lprintf_flt
 SYSEX_FLAGS    = --page_size=128 --device_id=127
 
@@ -25,6 +27,7 @@ HFUSE          = d6
 EFUSE          = fd
 LOCK           = 2f
 
+include module_tester/chip.mk
 include avrlib/makefile.mk
 
 include $(DEP_FILE)

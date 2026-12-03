@@ -23,10 +23,10 @@
 #include "avrlib/base.h"
 
 #include "avrlib/devices/pot_scanner.h"
-#include "avrlib/devices/rotary_encoder.h"
 #include "avrlib/devices/switch.h"
 #include "avrlib/ui/event_queue.h"
 
+#include "module_tester/debounced_encoder.h"
 #include "module_tester/hardware_config.h"
 // #include "controller/resources.h"
 
@@ -34,7 +34,7 @@ namespace module_tester {
 
 using namespace avrlib;
 
-typedef RotaryEncoder<EncoderALine, EncoderBLine, EncoderClickLine> Encoder;
+typedef DebouncedEncoder<EncoderALine, EncoderBLine, EncoderClickLine> Encoder;
 typedef DebouncedSwitches<IOEnableLine, IOClockLine, IOInputLine, 6> Switches;
 typedef ShiftRegisterOutput<IOEnableLine, IOClockLine, IOOutputLine, 8, MSB_FIRST> Leds;
 
@@ -84,6 +84,7 @@ class Ui {
   static void RedrawScreenOutput();
   static void RedrawScreenAudioIn();
   static void RedrawScreenGateIn();
+  static void UpdateCalibrationMode();
    
   static uint8_t cycle_;
   

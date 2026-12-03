@@ -63,6 +63,11 @@ class FrequencyCounter {
   
   static void Print(char* buffer, uint8_t width);
 
+  // Discards the current measurement.
+  static void Restart();
+  // Returns 0 if there has been no complete measurement since Restart().
+  static float Frequency();
+
  private:
   static FrequencyCounterSettings data_;
    

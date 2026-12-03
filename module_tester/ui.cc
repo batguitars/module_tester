@@ -25,39 +25,41 @@
 #include "module_tester/frequency_counter.h"
 #include "module_tester/parameter.h"
 #include "module_tester/pulse_counter.h"
+#include "module_tester/settings_storage.h"
 #include "module_tester/signal_generator.h"
+#include "module_tester/vco_tuner.h"
 
 namespace module_tester {
 
 const prog_PageInfo page_registry[] PROGMEM = {
   // Clock output
   {
-    4,
+    6,
     PRM_CLOCK_TEMPO
   },
   // Gate output
   {
-    3,
+    9,
     PRM_GATE_PERIOD
   },
   // CV output
   {
-    4,
+    12,
     PRM_CV_MODE
   },
   // Audio output
   {
-    4,
+    8,
     PRM_SYNTH_MODE
   },
   // Audio input
   {
-    1,
+    2 + kNumTuningPoints,
     PRM_FREQUENCY_COUNTER_UNIT
   },
   // Gate input
   {
-    2,
+    3,
     PRM_PULSE_COUNTER_UNIT
   }
 };
@@ -94,7 +96,25 @@ void Ui::Init() {
 
 /* static */
 void Ui::OnClick() {
+  if (page_ == UI_PAGE_GATE_OUT &&
+      page_info_.first_parameter + active_control_ == PRM_GATE_FIRE) {
+    signal_generator.FireBurst();
+    return;
+  }
+  if (page_ == UI_PAGE_AUDIO_IN && active_control_ > 0) {
+    // Start/stop the VCO tuning helper; the other lines are read-only.
+    if (active_control_ == 1) {
+      vco_tuner.Toggle();
+    }
+    return;
+  }
+  if (page_ == UI_PAGE_GATE_IN && active_control_ > 1) {
+    return;  // The latency is read-only.
+  }
   editing_ = !editing_;
+  if (!editing_) {
+    settings_storage.RequestSave();
+  }
 }
 
 /* static */
@@ -159,31 +179,72 @@ void Ui::RedrawScreenOutput() {
 /* static */
 void Ui::RedrawScreenAudioIn() {
   char line_buffer[kLcdWidth + 1];
-  line_buffer[0] = (active_control_ == 0 && !editing_) ? '>' : ' ';
-  frequency_counter.Print(line_buffer + 1, kLcdWidth - 1);
-  display.Print(0, line_buffer);
+  for (uint8_t i = 0; i < kLcdHeight; ++i) {
+    uint8_t control_id = i + scrolling_;
+    memset(line_buffer, ' ', sizeof(line_buffer));
+    line_buffer[kLcdWidth] = '\0';
+    line_buffer[0] = (active_control_ == control_id && !editing_) ? '>' : ' ';
+    if (control_id == 0) {
+      frequency_counter.Print(line_buffer + 1, kLcdWidth - 1);
+    } else if (control_id == 1) {
+      vco_tuner.PrintStatus(line_buffer + 1, kLcdWidth - 1);
+    } else {
+      vco_tuner.PrintResult(control_id - 2, line_buffer + 1, kLcdWidth - 1);
+    }
+    display.Print(i, line_buffer);
+  }
 }
 
 /* static */
 void Ui::RedrawScreenGateIn() {
   char line_buffer[kLcdWidth + 1];
-  line_buffer[0] = (active_control_ == 0 && !editing_) ? '>' : ' ';
-  pulse_counter.PrintPeriod(line_buffer + 1, kLcdWidth - 1);
-  display.Print(0, line_buffer);
-
-  memset(line_buffer, ' ', sizeof(line_buffer));
-  line_buffer[0] = (active_control_ == 1 && !editing_) ? '>' : ' ';
-  pulse_counter.PrintDuration(line_buffer + 1, kLcdWidth - 1);
-  display.Print(1, line_buffer);
+  for (uint8_t i = 0; i < kLcdHeight; ++i) {
+    uint8_t control_id = i + scrolling_;
+    memset(line_buffer, ' ', sizeof(line_buffer));
+    line_buffer[kLcdWidth] = '\0';
+    line_buffer[0] = (active_control_ == control_id && !editing_) ? '>' : ' ';
+    if (control_id == 0) {
+      pulse_counter.PrintPeriod(line_buffer + 1, kLcdWidth - 1);
+    } else if (control_id == 1) {
+      pulse_counter.PrintDuration(line_buffer + 1, kLcdWidth - 1);
+    } else {
+      pulse_counter.PrintLatency(line_buffer + 1, kLcdWidth - 1);
+    }
+    display.Print(i, line_buffer);
+  }
 }
 
 /* static */
 void Ui::ChangePage(UiPage page) {
+  if (editing_) {
+    settings_storage.RequestSave();
+  }
+  vco_tuner.Stop();
   page_ = page;
   memcpy_P(&page_info_, &page_registry[page], sizeof(PageInfo));
   scrolling_ = 0;
   active_control_ = 0;
   editing_ = false;
+}
+
+/* static */
+void Ui::UpdateCalibrationMode() {
+  // While the calibration point or its trim is being edited, the CV output
+  // is held at the calibrated voltage of the selected point. Leaving edit
+  // mode stores the calibration table.
+  signal_generator.SyncCalibration();
+  bool mode = false;
+  if (editing_ && page_ == UI_PAGE_CV_OUT) {
+    uint8_t parameter = page_info_.first_parameter + active_control_;
+    mode = parameter == PRM_CV_CAL_POINT || parameter == PRM_CV_CAL_TRIM;
+  }
+  bool previous_mode = signal_generator.cv_calibration_mode();
+  if (mode != previous_mode) {
+    signal_generator.set_cv_calibration_mode(mode);
+    if (previous_mode) {
+      signal_generator.SaveCalibration();
+    }
+  }
 }
 
 /* static */
@@ -239,6 +300,7 @@ void Ui::DoEvents() {
     }
     redraw = true;
   }
+  UpdateCalibrationMode();
   
   if (queue_.idle_time_ms() > 1000) {
     queue_.Touch();

@@ -68,9 +68,15 @@ static const prog_char str_sine[] PROGMEM = "sine";
 static const prog_char str_1oct_arp[] PROGMEM = "1oct arp";
 static const prog_char str_2oct_arp[] PROGMEM = "2oct arp";
 static const prog_char str_chrm_scl[] PROGMEM = "chrm.scl";
+static const prog_char str_maj_scl[] PROGMEM = "maj.scl";
+static const prog_char str_min_scl[] PROGMEM = "min.scl";
+static const prog_char str_maj_pent[] PROGMEM = "maj.pent";
+static const prog_char str_min_pent[] PROGMEM = "min.pent";
 static const prog_char str_c1_note[] PROGMEM = "c1 note";
 static const prog_char str_c3_note[] PROGMEM = "c3 note";
+static const prog_char str_fixed[] PROGMEM = "fixed";
 static const prog_char str_trigger[] PROGMEM = "trigger";
+static const prog_char str_att_dec[] PROGMEM = "att/dec";
 static const prog_char str_velocity[] PROGMEM = "velocity";
 static const prog_char str_ptchbend[] PROGMEM = "ptchbend";
 static const prog_char str_modwheel[] PROGMEM = "modwheel";
@@ -91,6 +97,29 @@ static const prog_char str_15v[] PROGMEM = "5V";
 static const prog_char str_S1v[] PROGMEM = "+1V";
 static const prog_char str_S2v[] PROGMEM = "+2V";
 static const prog_char str_S5v[] PROGMEM = "+5V";
+static const prog_char str_cal_pt[] PROGMEM = "cal pt";
+static const prog_char str_trim[] PROGMEM = "trim";
+static const prog_char str_level[] PROGMEM = "level";
+static const prog_char str_attack[] PROGMEM = "attack";
+static const prog_char str_decay[] PROGMEM = "decay";
+static const prog_char str_random[] PROGMEM = "random";
+static const prog_char str_divide[] PROGMEM = "divide";
+static const prog_char str_swing[] PROGMEM = "swing";
+static const prog_char str_source[] PROGMEM = "source";
+static const prog_char str_steps[] PROGMEM = "steps";
+static const prog_char str_fills[] PROGMEM = "fills";
+static const prog_char str_prob_[] PROGMEM = "prob.";
+static const prog_char str_burst[] PROGMEM = "burst";
+static const prog_char str_fire[] PROGMEM = "fire";
+static const prog_char str_step[] PROGMEM = "step";
+static const prog_char str_root[] PROGMEM = "root";
+static const prog_char str_octave[] PROGMEM = "octave";
+static const prog_char str_glide[] PROGMEM = "glide";
+static const prog_char str_sweep[] PROGMEM = "sweep";
+static const prog_char str_cv_step[] PROGMEM = "cv step";
+static const prog_char str_manual[] PROGMEM = "manual";
+static const prog_char str_gate_in[] PROGMEM = "gate in";
+static const prog_char str_click[] PROGMEM = "click";
 
 
 PROGMEM const prog_char* const string_table[] = {
@@ -138,11 +167,17 @@ PROGMEM const prog_char* const string_table[] = {
   str_1oct_arp,
   str_2oct_arp,
   str_chrm_scl,
+  str_maj_scl,
+  str_min_scl,
+  str_maj_pent,
+  str_min_pent,
   str_c1_note,
   str_c3_note,
+  str_fixed,
   str_off,
   str_gate,
   str_trigger,
+  str_att_dec,
   str_off,
   str_note,
   str_velocity,
@@ -172,6 +207,49 @@ PROGMEM const prog_char* const string_table[] = {
   str_note,
   str_gate,
   str_on,
+  str_cal_pt,
+  str_trim,
+  str_level,
+  str_attack,
+  str_decay,
+  str_random,
+  str_divide,
+  str_swing,
+  str_source,
+  str_steps,
+  str_fills,
+  str_prob_,
+  str_burst,
+  str_fire,
+  str_step,
+  str_root,
+  str_octave,
+  str_glide,
+  str_sweep,
+  str_off,
+  str_1ms,
+  str_2ms,
+  str_5ms,
+  str_10ms,
+  str_20ms,
+  str_50ms,
+  str_100ms,
+  str_200ms,
+  str_500ms,
+  str_1s,
+  str_2s,
+  str_5s,
+  str_off,
+  str_1s,
+  str_2s,
+  str_5s,
+  str_10s,
+  str_period,
+  str_cv_step,
+  str_manual,
+  str_period,
+  str_gate_in,
+  str_click,
 };
 
 const prog_uint16_t lut_audio_midi_note[] PROGMEM = {

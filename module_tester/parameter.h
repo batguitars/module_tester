@@ -29,40 +29,66 @@ namespace module_tester {
 enum Unit {
   UNIT_INTEGER,
   UNIT_NOTE_FREQUENCY,
-  UNIT_OTHER
+  UNIT_SIGNED_INTEGER,
+  UNIT_CALIBRATION_VOLTAGE,
+  UNIT_CV_LEVEL,
+  UNIT_NOTE_NAME,
+  UNIT_5_PERCENT
 };
 
 enum Domain {
   DOMAIN_SIGNAL_GENERATOR,
-  DOMAIN_FREQUENCY_COUNTER = 0x20,
-  DOMAIN_PULSE_COUNTER = 0x40,
-  DOMAIN_OFFSET_MASK = 0x1f
+  DOMAIN_FREQUENCY_COUNTER = 0x40,
+  DOMAIN_PULSE_COUNTER = 0x80,
+  DOMAIN_OFFSET_MASK = 0x3f
 };
 
 enum GlobalParameter {
   PRM_CLOCK_TEMPO,
   PRM_CLOCK_RESOLUTION,
+  PRM_CLOCK_DIVIDER,
+  PRM_CLOCK_SWING,
   PRM_CLOCK_PULSE_DURATION,
   PRM_CLOCK_MIDI_MODE,
   
   PRM_GATE_PERIOD,
   PRM_GATE_PULSE_DURATION,
+  PRM_GATE_SOURCE,
+  PRM_GATE_STEPS,
+  PRM_GATE_FILLS,
+  PRM_GATE_PROBABILITY,
+  PRM_GATE_BURST,
+  PRM_GATE_FIRE,
   PRM_GATE_MIDI_MODE,
   
   PRM_CV_MODE,
+  PRM_CV_FIXED_LEVEL,
   PRM_CV_PERIOD,
+  PRM_CV_RANDOM,
+  PRM_CV_STEP_SOURCE,
+  PRM_CV_ROOT,
+  PRM_CV_OCTAVES,
+  PRM_CV_GLIDE,
   PRM_CV_RANGE,
   PRM_CV_MIDI_MODE,
+  PRM_CV_CAL_POINT,
+  PRM_CV_CAL_TRIM,
   
   PRM_SYNTH_MODE,
   PRM_SYNTH_FREQUENCY,
   PRM_SYNTH_ENVELOPE,
+  PRM_SYNTH_ATTACK,
+  PRM_SYNTH_DECAY,
+  PRM_SYNTH_SWEEP,
+  PRM_SYNTH_LEVEL,
   PRM_SYNTH_MIDI_MODE,
   
   PRM_FREQUENCY_COUNTER_UNIT,
   
   PRM_PULSE_COUNTER_UNIT,
   PRM_PULSE_COUNTER_DURATION_UNIT,
+
+  PRM_LAST
 };
 
 struct Parameter {
@@ -75,6 +101,7 @@ struct Parameter {
   uint8_t Increment(uint8_t current_value, int8_t increment) const;
   void Format(uint8_t value, char prefix, char* buffer, uint8_t width) const;
   static void PrintNote(uint8_t note, char* buffer);
+  static void PrintVoltage(int16_t centivolts, char* buffer);
 };
 
 typedef Parameter PROGMEM prog_Parameter;
@@ -87,6 +114,9 @@ class ParameterManager {
   static void SetValue(const Parameter& parameter, uint8_t value);
 
   static uint8_t GetValue(const Parameter& parameter);
+
+  // Returns false if any parameter is outside of its range.
+  static bool AllValid();
 
   static void Increment(const Parameter& parameter, int8_t increment) {
     uint8_t value = GetValue(parameter);

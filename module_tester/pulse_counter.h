@@ -74,6 +74,26 @@ class PulseCounter {
   
   static void PrintPeriod(char* buffer, uint8_t width);
   static void PrintDuration(char* buffer, uint8_t width);
+  static void PrintLatency(char* buffer, uint8_t width);
+
+  // Delay between a rising edge on the gate output and the next one on the
+  // gate input. The methods below are called by the DAC interrupt.
+  static inline void StartLatencyMeasurement() {
+    latency_timer_ = 0;
+    latency_running_ = true;
+  }
+  static inline void StopLatencyMeasurement() {
+    if (latency_running_) {
+      latency_ = latency_timer_;
+      latency_running_ = false;
+    }
+  }
+  static inline void TickLatencyMeasurement() {
+    if (latency_running_ && ++latency_timer_ == kNoLatency) {
+      latency_ = kNoLatency;
+      latency_running_ = false;
+    }
+  }
 
  private:
   static PulseCounterSettings data_;
@@ -85,6 +105,12 @@ class PulseCounter {
   static uint32_t current_duration_;
   static uint32_t current_period_;
   static uint16_t current_num_measurements_;
+
+  // In DAC interrupt ticks (25.5us).
+  static const uint16_t kNoLatency = 0xffff;
+  static uint16_t latency_;
+  static uint16_t latency_timer_;
+  static bool latency_running_;
   
   DISALLOW_COPY_AND_ASSIGN(PulseCounter);
 };

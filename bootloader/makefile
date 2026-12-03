@@ -23,6 +23,7 @@ LFUSE          = ff
 HFUSE          = d6
 EFUSE          = fd
 
+include module_tester/chip.mk
 include avrlib/makefile.mk
 
 include $(DEP_FILE)

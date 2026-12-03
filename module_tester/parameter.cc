@@ -61,6 +61,23 @@ void Parameter::PrintNote(uint8_t note, char* buffer) {
   *buffer = '\0';
 }
 
+/* static */
+void Parameter::PrintVoltage(int16_t centivolts, char* buffer) {
+  // Prints, for example, "+2.35V", " 0.00V" or "-5.00V".
+  *buffer++ = centivolts > 0 ? '+' : (centivolts < 0 ? '-' : ' ');
+  if (centivolts < 0) {
+    centivolts = -centivolts;
+  }
+  uint8_t volts = centivolts / 100;
+  uint8_t hundredths = centivolts - volts * 100;
+  *buffer++ = '0' + volts;
+  *buffer++ = '.';
+  *buffer++ = '0' + hundredths / 10;
+  *buffer++ = '0' + hundredths % 10;
+  *buffer++ = 'V';
+  *buffer = '\0';
+}
+
 void Parameter::Format(
     uint8_t value,
     char prefix,
@@ -74,6 +91,33 @@ void Parameter::Format(
   buffer[-1] = prefix;
   if (unit == UNIT_INTEGER) {
     UnsafeItoa<int16_t>(value, width, buffer);
+  } else if (unit == UNIT_SIGNED_INTEGER) {
+    // Stored with an offset of 128, so that 128 is displayed as 0.
+    int16_t signed_value = static_cast<int16_t>(value) - 128;
+    if (signed_value > 0) {
+      *buffer = '+';
+      UnsafeItoa<int16_t>(signed_value, width - 1, buffer + 1);
+    } else {
+      UnsafeItoa<int16_t>(signed_value, width, buffer);
+    }
+  } else if (unit == UNIT_CALIBRATION_VOLTAGE) {
+    // 0 = -5V, then one point every CV_CALIBRATION_STEP_MV.
+    PrintVoltage(
+        (static_cast<int16_t>(value) - kCvCalibrationZeroPoint) *
+            (CV_CALIBRATION_STEP_MV / 10),
+        buffer);
+  } else if (unit == UNIT_CV_LEVEL) {
+    // 0 = -5V, 100 = 0V, 200 = +5V, in 50mV steps.
+    PrintVoltage((static_cast<int16_t>(value) - 100) * 5, buffer);
+  } else if (unit == UNIT_NOTE_NAME) {
+    buffer[0] = ResourcesManager::Lookup<char, uint8_t>(
+        note_names, value << 1);
+    buffer[1] = ResourcesManager::Lookup<char, uint8_t>(
+        note_names, 1 + (value << 1));
+    buffer[2] = '\0';
+  } else if (unit == UNIT_5_PERCENT) {
+    UnsafeItoa<int16_t>(value * 5, width, buffer);
+    strcat(buffer, "%");
   } else if (unit == UNIT_NOTE_FREQUENCY) {
     if (value >= 9) {
       PrintNote(value - 9 + 12, buffer);
@@ -89,13 +133,22 @@ void Parameter::Format(
 static const prog_Parameter parameters[] PROGMEM = {
   // 0
   { SG_PRM_CLOCK_TEMPO,
-    UNIT_INTEGER, 40, 240,
+    UNIT_INTEGER, 10, 240,
     STR_TEMPO },
     
   // 1
   { SG_PRM_CLOCK_RESOLUTION,
     STR_1_PPQN, CLOCK_RESOLUTION_1_PPQN, CLOCK_RESOLUTION_24_PPQN,
     STR_RESOL_ },
+
+  { SG_PRM_CLOCK_DIVIDER,
+    UNIT_INTEGER, 1, 64,
+    STR_DIVIDE },
+
+  // Share of each pair of pulses taken by the first one, in %.
+  { SG_PRM_CLOCK_SWING,
+    UNIT_INTEGER, 50, 75,
+    STR_SWING },
 
   // 2
   { SG_PRM_CLOCK_PULSE_DURATION,
@@ -118,19 +171,72 @@ static const prog_Parameter parameters[] PROGMEM = {
     STR_PULSE },
     
   // 6
+  { SG_PRM_GATE_SOURCE,
+    STR___PERIOD, GATE_SOURCE_PERIOD, GATE_SOURCE_MANUAL,
+    STR_SOURCE },
+
+  // Euclidean pattern.
+  { SG_PRM_GATE_STEPS,
+    UNIT_INTEGER, 1, 32,
+    STR_STEPS },
+
+  { SG_PRM_GATE_FILLS,
+    UNIT_INTEGER, 0, 32,
+    STR_FILLS },
+
+  { SG_PRM_GATE_PROBABILITY,
+    UNIT_5_PERCENT, 0, 20,
+    STR_PROB_ },
+
+  { SG_PRM_GATE_BURST,
+    UNIT_INTEGER, 1, 32,
+    STR_BURST },
+
+  // Not a value: clicking on it fires the burst.
+  { SG_PRM_GATE_PADDING,
+    STR_CLICK, 0, 0,
+    STR_FIRE },
+
   { SG_PRM_GATE_MIDI_MODE,
     STR__OFF, GATE_MIDI_MODE_OFF, GATE_MIDI_MODE_TRIGGER,
     STR_MIDI },
   
   // 7
   { SG_PRM_CV_MODE,
-    STR_TRIANGLE, CV_MODE_TRIANGLE_LFO, CV_MODE_C3_NOTE,
+    STR_TRIANGLE, CV_MODE_TRIANGLE_LFO, CV_MODE_FIXED,
     STR_MODE },
+
+  // Voltage output in "fixed" mode, -5V to +5V in 50mV steps.
+  { SG_PRM_CV_FIXED_LEVEL,
+    UNIT_CV_LEVEL, 0, 200,
+    STR_LEVEL },
     
   // 8
   { SG_PRM_CV_PERIOD,
     STR__10MS, PERIOD_10_MS, PERIOD_10_S,
     STR_PERIOD },
+
+  // Random selection of the notes (or of the voltage, for the LFO shapes).
+  { SG_PRM_CV_RANDOM,
+    STR_OFF, 0, 1,
+    STR_RANDOM },
+
+  { SG_PRM_CV_STEP_SOURCE,
+    STR____PERIOD, CV_STEP_SOURCE_PERIOD, CV_STEP_SOURCE_GATE_IN,
+    STR_STEP },
+
+  { SG_PRM_CV_ROOT,
+    UNIT_NOTE_NAME, 0, 11,
+    STR_ROOT },
+
+  { SG_PRM_CV_OCTAVES,
+    UNIT_INTEGER, 1, 4,
+    STR_OCTAVE },
+
+  // 0 is off, then EnvelopeTime + 1.
+  { SG_PRM_CV_GLIDE,
+    STR______OFF, 0, ENVELOPE_TIME_5_S + 1,
+    STR_GLIDE },
 
   // 8
   { SG_PRM_CV_RANGE,
@@ -141,6 +247,17 @@ static const prog_Parameter parameters[] PROGMEM = {
   { SG_PRM_CV_MIDI_MODE,
     STR___OFF, CV_MIDI_MODE_OFF, CV_MIDI_MODE_MOD_WHEEL,
     STR_MIDI },
+
+  // CV calibration: selected calibration point, -5V to +5V in
+  // CV_CALIBRATION_STEP_MV steps.
+  { SG_PRM_CV_CAL_POINT,
+    UNIT_CALIBRATION_VOLTAGE, 0, kCvCalibrationNumPoints - 1,
+    STR_CAL_PT },
+
+  // CV calibration: trim for the selected point, in DAC codes (~3mV).
+  { SG_PRM_CV_CAL_TRIM,
+    UNIT_SIGNED_INTEGER, 1, 255,
+    STR_TRIM },
   
   // 10
   { SG_PRM_AUDIO_MODE,
@@ -154,8 +271,25 @@ static const prog_Parameter parameters[] PROGMEM = {
 
   // 12
   { SG_PRM_AUDIO_ENVELOPE_MODE,
-    STR__OFF, AUDIO_ENVELOPE_MODE_OFF, AUDIO_ENVELOPE_MODE_TRIGGER,
+    STR__OFF, AUDIO_ENVELOPE_MODE_OFF, AUDIO_ENVELOPE_MODE_AD,
     STR_ENVEL_ },
+
+  // Attack and decay times, used by the "att/dec" envelope mode.
+  { SG_PRM_AUDIO_ATTACK,
+    STR__1MS, ENVELOPE_TIME_1_MS, ENVELOPE_TIME_5_S,
+    STR_ATTACK },
+
+  { SG_PRM_AUDIO_DECAY,
+    STR__1MS, ENVELOPE_TIME_1_MS, ENVELOPE_TIME_5_S,
+    STR_DECAY },
+
+  { SG_PRM_AUDIO_SWEEP,
+    STR_______OFF, AUDIO_SWEEP_OFF, AUDIO_SWEEP_10_S,
+    STR_SWEEP },
+
+  { SG_PRM_AUDIO_LEVEL,
+    UNIT_5_PERCENT, 0, 20,
+    STR_LEVEL },
     
   // 13
   { SG_PRM_AUDIO_MIDI_MODE,
@@ -225,6 +359,21 @@ uint8_t ParameterManager::GetValue(const Parameter& parameter) {
       static_cast<const void*>(&signal_generator.data()));
     return bytes[parameter.offset];
   }
+}
+
+/* static */
+bool ParameterManager::AllValid() {
+  // Compile-time check that the table matches the GlobalParameter enum.
+  typedef char TableSizeCheck[
+      sizeof(parameters) / sizeof(Parameter) == PRM_LAST ? 1 : -1];
+  for (uint8_t i = 0; i < PRM_LAST; ++i) {
+    const Parameter& p = parameter(i);
+    uint8_t value = GetValue(p);
+    if (value < p.min_value || value > p.max_value) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /* extern */
