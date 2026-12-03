@@ -72,6 +72,13 @@ class FrequencyCounter {
   // inlined, so that the interrupt has fewer registers to save.
   static void TrackSpread(uint32_t interval) __attribute__((noinline));
 
+  // Set by the interrupts when the frequency is too high to be measured.
+  static inline void set_overloaded(bool overloaded) {
+    overloaded_ = overloaded;
+    interval_ = current_interval_ = 0;
+    num_measurements_ = current_num_measurements_ = 0;
+  }
+  static inline bool overloaded() { return overloaded_; }
   // Discards the current measurement.
   static void Restart();
   // Returns 0 if there has been no complete measurement since Restart().
@@ -86,6 +93,7 @@ class FrequencyCounter {
   static uint32_t current_interval_;
   static uint16_t num_measurements_;
   static uint16_t current_num_measurements_;
+  static volatile bool overloaded_;
   static volatile bool track_spread_;
   // Shortest and longest periods of the measurement.
   static uint32_t shortest_;

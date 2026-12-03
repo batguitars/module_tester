@@ -20,6 +20,7 @@
 #include "module_tester/pulse_counter.h"
 
 #include <stdio.h>
+#include <string.h>
 #include <math.h>
 
 #include <avr/pgmspace.h>
@@ -60,6 +61,21 @@ uint16_t PulseCounter::latency_timer_;
 
 /* static */
 bool PulseCounter::latency_running_;
+
+/* static */
+bool PulseCounter::analysis_started_;
+
+/* static */
+uint32_t PulseCounter::analysis_sum_;
+
+/* static */
+uint32_t PulseCounter::analysis_count_;
+
+/* static */
+uint32_t PulseCounter::analysis_min_;
+
+/* static */
+uint32_t PulseCounter::analysis_max_;
 
 /* static */
 void PulseCounter::Init() {
@@ -138,6 +154,59 @@ void PulseCounter::PrintLatency(char* buffer, uint8_t width) {
   } else {
     sprintf(buffer, "lat.%.2fms",
         (1000.0f * 510.0f / F_CPU) * static_cast<float>(latency));
+  }
+  avrlib::AlignRight(buffer + 4, width - 4);
+}
+
+/* static */
+void PulseCounter::RestartAnalysis() {
+  ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+    analysis_started_ = false;
+    analysis_sum_ = 0;
+    analysis_count_ = 0;
+    analysis_min_ = 0xffffffff;
+    analysis_max_ = 0;
+  }
+}
+
+static const prog_char analysis_names[] PROGMEM = "avg.min.max.jit.";
+
+/* static */
+void PulseCounter::PrintAnalysis(uint8_t line, char* buffer, uint8_t width) {
+  uint32_t sum;
+  uint32_t count;
+  uint32_t shortest;
+  uint32_t longest;
+  ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+    sum = analysis_sum_;
+    count = analysis_count_;
+    shortest = analysis_min_;
+    longest = analysis_max_;
+  }
+  memcpy_P(buffer, analysis_names + 4 * line, 4);
+  if (!count) {
+    strcpy_P(buffer + 4, PSTR("----"));
+  } else {
+    const float kMsPerTick = 1000.0f * 510.0f / F_CPU;
+    float average = kMsPerTick * static_cast<float>(sum) /
+        static_cast<float>(count);
+    float value = average;
+    if (line == CLOCK_ANALYSIS_LINE_MIN) {
+      value = kMsPerTick * static_cast<float>(shortest);
+    } else if (line == CLOCK_ANALYSIS_LINE_MAX) {
+      value = kMsPerTick * static_cast<float>(longest);
+    } else if (line == CLOCK_ANALYSIS_LINE_JITTER) {
+      // Difference between the shortest and the longest periods.
+      value = kMsPerTick * static_cast<float>(longest - shortest);
+    }
+    if (line == CLOCK_ANALYSIS_LINE_AVERAGE &&
+        data_.unit >= PULSE_COUNTER_UNIT_BPM_1) {
+      uint8_t divider = pgm_read_byte(
+          bpm_divider + data_.unit - PULSE_COUNTER_UNIT_BPM_1);
+      sprintf_P(buffer + 4, PSTR("%.2fbpm"), 60000.0f / average / divider);
+    } else {
+      sprintf_P(buffer + 4, PSTR("%.2fms"), value);
+    }
   }
   avrlib::AlignRight(buffer + 4, width - 4);
 }

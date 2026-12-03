@@ -96,6 +96,27 @@ ISR(TIMER0_OVF_vect, ISR_NOBLOCK) {
 // 2.5 MHz timebase used for time measurements
 volatile uint8_t num_overflows;
 
+// Protection against audio input signals with more edges than can be
+// processed. An overloaded input is ignored, except for one timer period
+// (3.3ms) from time to time, to check if the signal is still too high.
+// The limit depends on the CPU time used by the audio output.
+static const uint8_t kOverloadEdges = 52;  // 16kHz.
+static const uint8_t kOverloadEdgesNoise = 39;  // 12kHz.
+static const uint8_t kOverloadHysteresis = 6;  // 2kHz.
+static const uint8_t kOverloadRetry = 30;  // 100ms.
+static volatile uint8_t max_edges = kOverloadEdges;
+static uint8_t num_edges;
+static uint8_t overload_timer;
+
+static inline void SetInputCapture(bool enabled) {
+  if (enabled) {
+    TIFR1 = _BV(ICF1);
+    TIMSK1 |= _BV(ICIE1);
+  } else {
+    TIMSK1 &= ~_BV(ICIE1);
+  }
+}
+
 ISR(TIMER1_CAPT_vect) {
   static uint16_t previous_time = 0;
   uint16_t current_time = ICR1;
@@ -110,6 +131,21 @@ ISR(TIMER1_CAPT_vect) {
       (static_cast<uint32_t>(overflows) << 16) - previous_time;
   previous_time = current_time;
   num_overflows = 0;
+  if (frequency_counter.overloaded()) {
+    // Only count the edges.
+    if (++num_edges >= max_edges - kOverloadHysteresis) {
+      SetInputCapture(false);
+    }
+    return;
+  }
+  if (overflows) {
+    num_edges = 0;
+  } else if (++num_edges >= max_edges) {
+    SetInputCapture(false);
+    overload_timer = 0;
+    frequency_counter.set_overloaded(true);
+    return;
+  }
   frequency_counter.UpdateFrequencyMeasurement(interval);
   // The VCO tuner and the cable tester are never used at the same time.
   if (frequency_counter.track_spread()) {
@@ -121,6 +157,20 @@ ISR(TIMER1_CAPT_vect) {
 
 ISR(TIMER1_OVF_vect) {
   ++num_overflows;
+  if (frequency_counter.overloaded()) {
+    ++overload_timer;
+    if (overload_timer == kOverloadRetry) {
+      num_edges = 0;
+      SetInputCapture(true);
+    } else if (overload_timer > kOverloadRetry) {
+      overload_timer = 0;
+      num_edges = 0;
+      // Still enabled: there were not too many edges during this period.
+      if (TIMSK1 & _BV(ICIE1)) {
+        frequency_counter.set_overloaded(false);
+      }
+    }
+  }
 }
 
 static uint32_t pulse_duration;
@@ -237,6 +287,8 @@ int main(void) {
   ui.FlushEvents();
   while (1) {
     signal_generator.Render();
+    max_edges = signal_generator.data().audio.mode == AUDIO_MODE_NOISE ?
+        kOverloadEdgesNoise : kOverloadEdges;
     
     // Handle UI events
     ui.DoEvents();

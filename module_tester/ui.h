@@ -85,11 +85,19 @@ class Ui {
   static void RedrawScreenAudioIn();
   static void RedrawScreenGateIn();
   static void UpdateCalibrationMode();
+  // Calibration guide: goes through all the calibration points.
+  static bool OnCalibrationGuideLine();
+  static void StartCalibrationGuide();
+  static void NextCalibrationPoint();
+  static void StopCalibrationGuide();
+  static void RedrawCalibrationGuide();
   static void CancelReset();
    
   static uint8_t cycle_;
   
   static bool editing_;
+  // Number of the current point, or 0 when the guide is not used.
+  static uint8_t guide_step_;
   static bool gate_;
   
   static int8_t scrolling_;
