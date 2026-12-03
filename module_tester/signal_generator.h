@@ -452,10 +452,10 @@ class SignalGenerator {
     state_.burst_remaining = data_.gate_burst;
     state_.burst_phase = 0xffffffff;
   }
-  // Forces the CV output to a whole number of volts (VCO tuning helper).
-  static void set_tuning_volts(bool enabled, uint8_t volts) {
+  // Forces the CV output to a multiple of 0.5V (VCO tuning helper).
+  static void set_tuning_level(bool enabled, uint8_t half_volts) {
     tuning_enabled_ = enabled;
-    tuning_volts_ = volts;
+    tuning_half_volts_ = half_volts;
   }
 
   static void NoteOn(uint8_t note, uint8_t velocity);
@@ -521,7 +521,7 @@ class SignalGenerator {
   static bool cv_calibration_mode_;
   static uint8_t calibration_write_index_;
   static bool tuning_enabled_;
-  static uint8_t tuning_volts_;
+  static uint8_t tuning_half_volts_;
   // Bit n is set when a CV step starts at sample n of the block.
   static uint16_t cv_stepped_;
   // Trims for each point, offset by 128.

@@ -54,7 +54,7 @@ const prog_PageInfo page_registry[] PROGMEM = {
   },
   // Audio input
   {
-    2 + kNumTuningPoints,
+    1 + VCO_TUNER_NUM_LINES,
     PRM_FREQUENCY_COUNTER_UNIT
   },
   // Gate input
@@ -120,9 +120,7 @@ void Ui::OnClick() {
   }
   if (page_ == UI_PAGE_AUDIO_IN && active_control_ > 0) {
     // Start/stop the VCO tuning helper; the other lines are read-only.
-    if (active_control_ == 1) {
-      vco_tuner.Toggle();
-    }
+    vco_tuner.OnClick(active_control_ - 1);
     return;
   }
   if (page_ == UI_PAGE_GATE_IN && active_control_ > 1) {
@@ -208,10 +206,8 @@ void Ui::RedrawScreenAudioIn() {
     line_buffer[0] = (active_control_ == control_id && !editing_) ? '>' : ' ';
     if (control_id == 0) {
       frequency_counter.Print(line_buffer + 1, kLcdWidth - 1);
-    } else if (control_id == 1) {
-      vco_tuner.PrintStatus(line_buffer + 1, kLcdWidth - 1);
     } else {
-      vco_tuner.PrintResult(control_id - 2, line_buffer + 1, kLcdWidth - 1);
+      vco_tuner.Print(control_id - 1, line_buffer + 1, kLcdWidth - 1);
     }
     display.Print(i, line_buffer);
   }
