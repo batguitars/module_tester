@@ -45,6 +45,8 @@ static const prog_SubPageInfo sub_pages[UI_SUB_PAGE_LAST] PROGMEM = {
   { UI_PAGE_CLOCK_OUT, 5, PRM_CLOCK_TEMPO, "CLOCK" },
   { UI_PAGE_CLOCK_OUT, 3, PRM_CLOCK_MIDI_MODE, "SETUP" },
 
+  { UI_PAGE_CLOCK_OUT, PRESETS_NUM_LINES, 0, "PRESETS" },
+
   { UI_PAGE_GATE_OUT, 4, PRM_GATE_PERIOD, "GATE" },
   { UI_PAGE_GATE_OUT, 3, PRM_GATE_STEPS, "PATTERN" },
   { UI_PAGE_GATE_OUT, 2, PRM_GATE_FIRE, "BURST" },
@@ -88,6 +90,8 @@ uint8_t Ui::cycle_;
 bool Ui::editing_;
 uint8_t Ui::guide_step_;
 uint8_t Ui::sub_page_;
+uint8_t Ui::preset_;
+uint8_t Ui::preset_message_;
 uint8_t Ui::page_sub_page_[kNumPages];
 int8_t Ui::sub_page_active_control_[UI_SUB_PAGE_LAST];
 int8_t Ui::sub_page_scrolling_[UI_SUB_PAGE_LAST];
@@ -128,6 +132,51 @@ void Ui::Init() {
 /* static */
 void Ui::CancelReset() {
   signal_generator.mutable_data()->reset_confirm = 0;
+  preset_message_ = PRESET_MESSAGE_NONE;
+}
+
+/* static */
+void Ui::OnPresetsClick() {
+  if (active_control_ == PRESETS_LINE_LOAD) {
+    if (settings_storage.preset_used(preset_)) {
+      settings_storage.RequestLoadPreset(preset_);
+      preset_message_ = PRESET_MESSAGE_LOADED;
+    } else {
+      preset_message_ = PRESET_MESSAGE_EMPTY;
+    }
+  } else if (settings_storage.preset_used(preset_) &&
+      preset_message_ != PRESET_MESSAGE_CONFIRM) {
+    // It will be overwritten.
+    preset_message_ = PRESET_MESSAGE_CONFIRM;
+  } else {
+    settings_storage.RequestSavePreset(preset_);
+    preset_message_ = PRESET_MESSAGE_SAVED;
+  }
+}
+
+static const prog_char preset_messages[] PROGMEM =
+    "click\0loaded\0" "empty\0sure?\0saved\0";
+static const prog_uint8_t preset_message_offsets[] PROGMEM = {
+  0, 6, 13, 19, 25
+};
+
+/* static */
+void Ui::PrintPresets(uint8_t line, char* buffer, uint8_t width) {
+  if (line == PRESETS_LINE_SLOT) {
+    sprintf_P(buffer, settings_storage.preset_used(preset_) ?
+        PSTR("slot%d  used") : PSTR("slot%d empty"), preset_ + 1);
+    AlignRight(buffer + 4, width - 4);
+    if (editing_) {
+      buffer[5] = '>';
+    }
+    return;
+  }
+  strcpy_P(buffer, line == PRESETS_LINE_LOAD ? PSTR("load") : PSTR("save"));
+  uint8_t message = line == active_control_ ?
+      preset_message_ : static_cast<uint8_t>(PRESET_MESSAGE_NONE);
+  strcpy_P(buffer + 4, preset_messages +
+      pgm_read_byte(preset_message_offsets + message));
+  AlignRight(buffer + 4, width - 4);
 }
 
 /* static */
@@ -217,6 +266,15 @@ void Ui::OnClick() {
     return;
   }
   switch (sub_page_) {
+    case UI_SUB_PAGE_PRESETS:
+      if (active_control_ != PRESETS_LINE_SLOT) {
+        OnPresetsClick();
+        return;
+      }
+      // Not a setting: nothing to save.
+      editing_ = !editing_;
+      return;
+
     case UI_SUB_PAGE_FREQUENCY:
       if (active_control_ != 0) {
         return;
@@ -295,6 +353,13 @@ void Ui::OnIncrement(int8_t increment) {
   if (guide_step_) {
     parameter_manager.Increment(
         parameter_manager.parameter(PRM_CV_CAL_TRIM), increment);
+    return;
+  }
+  if (editing_ && sub_page_ == UI_SUB_PAGE_PRESETS) {
+    int8_t preset = preset_ + increment;
+    if (preset >= 0 && preset < kNumPresets) {
+      preset_ = preset;
+    }
     return;
   }
   if (!editing_) {
@@ -385,6 +450,10 @@ void Ui::PrintLine(uint8_t control_id, char* line_buffer) {
       } else {
         frequency_counter.PrintAlternate(buffer, width);
       }
+      break;
+
+    case UI_SUB_PAGE_PRESETS:
+      PrintPresets(control_id, buffer, width);
       break;
 
     case UI_SUB_PAGE_TUNER:

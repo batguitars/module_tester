@@ -31,6 +31,11 @@ static const uint8_t kSettingsMagic = 0xa2;
 // After the CV calibration table (at most 42 bytes, at address 0).
 static uint8_t* const kSettingsEepromAddress = (uint8_t*)(64);
 
+// After the current settings.
+static uint8_t* const kPresetsEepromAddress = (uint8_t*)(128);
+static const uint8_t kPresetEepromSize = 64;
+static const uint8_t kNoPreset = 0xff;
+
 /* static */
 SettingsImage SettingsStorage::image_;
 
@@ -38,9 +43,31 @@ SettingsImage SettingsStorage::image_;
 uint8_t SettingsStorage::write_index_ = sizeof(SettingsImage);
 
 /* static */
-uint8_t SettingsStorage::Checksum() {
+uint8_t* SettingsStorage::address_;
+
+/* static */
+bool SettingsStorage::save_pending_;
+
+/* static */
+uint8_t SettingsStorage::pending_preset_save_ = kNoPreset;
+
+/* static */
+uint8_t SettingsStorage::pending_preset_load_ = kNoPreset;
+
+/* static */
+uint8_t SettingsStorage::used_presets_;
+
+static inline uint8_t* PresetAddress(uint8_t preset) {
+  return kPresetsEepromAddress + preset * kPresetEepromSize;
+}
+
+/* static */
+uint8_t SettingsStorage::Checksum(const SettingsImage& image) {
+  // Compile-time check that a preset fits.
+  typedef char SizeCheck[sizeof(SettingsImage) <= kPresetEepromSize ? 1 : -1]
+      __attribute__((unused));
   const uint8_t* bytes = static_cast<const uint8_t*>(
-      static_cast<const void*>(&image_));
+      static_cast<const void*>(&image));
   uint8_t checksum = 0x5a;
   for (uint8_t i = 0; i < sizeof(SettingsImage) - 1; ++i) {
     checksum = ((checksum << 1) | (checksum >> 7)) ^ bytes[i];
@@ -49,17 +76,19 @@ uint8_t SettingsStorage::Checksum() {
 }
 
 /* static */
-void SettingsStorage::Load() {
-  eeprom_read_block(&image_, kSettingsEepromAddress, sizeof(SettingsImage));
-  if (image_.magic != kSettingsMagic || image_.checksum != Checksum()) {
-    return;
-  }
+bool SettingsStorage::Read(const uint8_t* address, SettingsImage* image) {
+  eeprom_read_block(image, address, sizeof(SettingsImage));
+  return image->magic == kSettingsMagic && image->checksum == Checksum(*image);
+}
+
+/* static */
+bool SettingsStorage::Apply(const SettingsImage& image) {
   SignalGeneratorSettings sg = signal_generator.data();
   FrequencyCounterSettings fc = frequency_counter.data();
   PulseCounterSettings pc = pulse_counter.data();
-  *signal_generator.mutable_data() = image_.signal_generator;
-  *frequency_counter.mutable_data() = image_.frequency_counter;
-  *pulse_counter.mutable_data() = image_.pulse_counter;
+  *signal_generator.mutable_data() = image.signal_generator;
+  *frequency_counter.mutable_data() = image.frequency_counter;
+  *pulse_counter.mutable_data() = image.pulse_counter;
   // The trim is a copy of a value of the calibration table; but it might not
   // match it, and must be valid to be checked with the other parameters.
   signal_generator.mutable_data()->cv_calibration = sg.cv_calibration;
@@ -67,31 +96,85 @@ void SettingsStorage::Load() {
     *signal_generator.mutable_data() = sg;
     *frequency_counter.mutable_data() = fc;
     *pulse_counter.mutable_data() = pc;
+    return false;
+  }
+  return true;
+}
+
+/* static */
+void SettingsStorage::Load() {
+  SettingsImage image;
+  for (uint8_t i = 0; i < kNumPresets; ++i) {
+    if (Read(PresetAddress(i), &image)) {
+      used_presets_ |= 1 << i;
+    }
+  }
+  if (Read(kSettingsEepromAddress, &image)) {
+    Apply(image);
   }
 }
 
 /* static */
-void SettingsStorage::RequestSave() {
+void SettingsStorage::StartWriting(uint8_t* address) {
   image_.magic = kSettingsMagic;
   image_.signal_generator = signal_generator.data();
   image_.signal_generator.reset_confirm = 0;
   image_.frequency_counter = frequency_counter.data();
   image_.pulse_counter = pulse_counter.data();
-  image_.checksum = Checksum();
+  image_.checksum = Checksum(image_);
+  address_ = address;
   write_index_ = 0;
 }
 
 /* static */
+void SettingsStorage::RequestSave() {
+  if (write_index_ < sizeof(SettingsImage) &&
+      address_ != kSettingsEepromAddress) {
+    // Let the preset be written first.
+    save_pending_ = true;
+  } else {
+    StartWriting(kSettingsEepromAddress);
+  }
+}
+
+/* static */
+void SettingsStorage::RequestSavePreset(uint8_t preset) {
+  pending_preset_save_ = preset;
+  used_presets_ |= 1 << preset;
+}
+
+/* static */
+void SettingsStorage::RequestLoadPreset(uint8_t preset) {
+  pending_preset_load_ = preset;
+}
+
+/* static */
 void SettingsStorage::Tick() {
-  if (write_index_ >= sizeof(SettingsImage) || !eeprom_is_ready()) {
+  if (!eeprom_is_ready()) {
     return;
   }
-  const uint8_t* bytes = static_cast<const uint8_t*>(
-      static_cast<const void*>(&image_));
-  // Only writes the bytes which have changed.
-  eeprom_update_byte(
-      kSettingsEepromAddress + write_index_, bytes[write_index_]);
-  ++write_index_;
+  if (write_index_ < sizeof(SettingsImage)) {
+    const uint8_t* bytes = static_cast<const uint8_t*>(
+        static_cast<const void*>(&image_));
+    // Only writes the bytes which have changed.
+    eeprom_update_byte(address_ + write_index_, bytes[write_index_]);
+    ++write_index_;
+  } else if (pending_preset_save_ != kNoPreset) {
+    StartWriting(PresetAddress(pending_preset_save_));
+    pending_preset_save_ = kNoPreset;
+  } else if (pending_preset_load_ != kNoPreset) {
+    SettingsImage image;
+    if (Read(PresetAddress(pending_preset_load_), &image) && Apply(image)) {
+      // The notes being played might be on another channel.
+      signal_generator.AllNotesOff();
+      // These are now the current settings.
+      save_pending_ = true;
+    }
+    pending_preset_load_ = kNoPreset;
+  } else if (save_pending_) {
+    save_pending_ = false;
+    StartWriting(kSettingsEepromAddress);
+  }
 }
 
 /* extern */

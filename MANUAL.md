@@ -12,7 +12,7 @@ current page ends editing instead. On some lines a click starts or stops somethi
 
 | Button | Sub-pages |
 |---|---|
-| Clock out | CLOCK, SETUP |
+| Clock out | CLOCK, SETUP, PRESETS |
 | Gate out | GATE, PATTERN, BURST |
 | CV out | CV, NOTES, CALIBRATE |
 | Audio out | AUDIO, ENVELOPE |
@@ -39,7 +39,18 @@ Outputs: clock, gate, CV (-5V to +5V) and audio. Inputs: gate, audio and MIDI.
 |---|---|
 | `midi` | `on`: follow the MIDI clock |
 | `chan.` | MIDI channel used by all the MIDI functions, or `all` |
-| `reset` | **Click** twice to restore the default settings. The CV calibration is kept |
+| `reset` | **Click** twice to restore the default settings. The CV calibration and the presets are kept |
+
+### PRESETS
+
+Each of the 4 presets is a copy of all the settings of the module, including the MIDI
+channel, but not of the CV calibration.
+
+| Line | Function |
+|---|---|
+| `slot` | Preset to load or save: 1 to 4; `used` or `empty` |
+| `load` | **Click** to load the preset. This replaces all the current settings |
+| `save` | **Click** to save the current settings. If the slot is used, click again (`sure?`) to overwrite it |
 
 ## Gate output
 

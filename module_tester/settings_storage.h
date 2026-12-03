@@ -28,6 +28,8 @@
 
 namespace module_tester {
 
+static const uint8_t kNumPresets = 4;
+
 struct SettingsImage {
   uint8_t magic;
   SignalGeneratorSettings signal_generator;
@@ -47,11 +49,31 @@ class SettingsStorage {
   static void RequestSave();
   static void Tick();
 
- private:
-  static uint8_t Checksum();
+  // Presets: copies of all the settings, except the CV calibration. Saving and
+  // loading are also done in the background, in this order.
+  static void RequestSavePreset(uint8_t preset);
+  static void RequestLoadPreset(uint8_t preset);
+  static inline bool preset_used(uint8_t preset) {
+    return used_presets_ & (1 << preset);
+  }
 
+ private:
+  static uint8_t Checksum(const SettingsImage& image);
+  // Returns false if there is no valid image at this address.
+  static bool Read(const uint8_t* address, SettingsImage* image);
+  // Returns false if the settings are not valid: they are not changed.
+  static bool Apply(const SettingsImage& image);
+  static void StartWriting(uint8_t* address);
+
+  // Image being written.
   static SettingsImage image_;
+  static uint8_t* address_;
   static uint8_t write_index_;
+
+  static bool save_pending_;
+  static uint8_t pending_preset_save_;
+  static uint8_t pending_preset_load_;
+  static uint8_t used_presets_;
 
   DISALLOW_COPY_AND_ASSIGN(SettingsStorage);
 };
