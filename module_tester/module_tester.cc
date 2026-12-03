@@ -100,8 +100,8 @@ volatile uint8_t num_overflows;
 // processed. An overloaded input is ignored, except for one timer period
 // (3.3ms) from time to time, to check if the signal is still too high.
 // The limit depends on the CPU time used by the audio output.
-static const uint8_t kOverloadEdges = 52;  // 16kHz.
-static const uint8_t kOverloadEdgesNoise = 39;  // 12kHz.
+static const uint8_t kOverloadEdges = 49;  // 15kHz.
+static const uint8_t kOverloadEdgesNoise = 36;  // 11kHz.
 static const uint8_t kOverloadHysteresis = 6;  // 2kHz.
 static const uint8_t kOverloadRetry = 30;  // 100ms.
 static volatile uint8_t max_edges = kOverloadEdges;

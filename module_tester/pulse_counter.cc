@@ -63,6 +63,21 @@ uint16_t PulseCounter::latency_timer_;
 bool PulseCounter::latency_running_;
 
 /* static */
+uint32_t PulseCounter::latency_sum_;
+
+/* static */
+uint16_t PulseCounter::latency_count_;
+
+/* static */
+uint16_t PulseCounter::latency_missed_;
+
+/* static */
+uint16_t PulseCounter::latency_min_;
+
+/* static */
+uint16_t PulseCounter::latency_max_;
+
+/* static */
 bool PulseCounter::analysis_started_;
 
 /* static */
@@ -167,6 +182,69 @@ void PulseCounter::RestartAnalysis() {
     analysis_min_ = 0xffffffff;
     analysis_max_ = 0;
   }
+}
+
+/* static */
+void PulseCounter::UpdateLatencyStatistics() {
+  if (latency_count_ >= kMaxLatencyCount) {
+    return;
+  }
+  ++latency_count_;
+  latency_sum_ += latency_;
+  if (latency_ < latency_min_) {
+    latency_min_ = latency_;
+  }
+  if (latency_ > latency_max_) {
+    latency_max_ = latency_;
+  }
+}
+
+/* static */
+void PulseCounter::RestartLatencyStatistics() {
+  ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+    latency_sum_ = 0;
+    latency_count_ = 0;
+    latency_missed_ = 0;
+    latency_min_ = 0xffff;
+    latency_max_ = 0;
+    // A pulse sent before is not counted.
+    latency_running_ = false;
+  }
+}
+
+static const prog_char latency_names[] PROGMEM = "lavglminlmaxmiss";
+
+/* static */
+void PulseCounter::PrintLatencyStatistics(
+    uint8_t line, char* buffer, uint8_t width) {
+  uint32_t sum;
+  uint16_t count;
+  uint16_t missed;
+  uint16_t shortest;
+  uint16_t longest;
+  ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+    sum = latency_sum_;
+    count = latency_count_;
+    missed = latency_missed_;
+    shortest = latency_min_;
+    longest = latency_max_;
+  }
+  memcpy_P(buffer, latency_names + 4 * line, 4);
+  if (line == LATENCY_LINE_MISSED) {
+    sprintf_P(buffer + 4, PSTR("%u/%lu"), missed,
+        static_cast<uint32_t>(missed) + count);
+  } else if (!count) {
+    strcpy_P(buffer + 4, PSTR("----"));
+  } else {
+    float value = static_cast<float>(sum) / static_cast<float>(count);
+    if (line == LATENCY_LINE_MIN) {
+      value = shortest;
+    } else if (line == LATENCY_LINE_MAX) {
+      value = longest;
+    }
+    sprintf_P(buffer + 4, PSTR("%.2fms"), (1000.0f * 510.0f / F_CPU) * value);
+  }
+  avrlib::AlignRight(buffer + 4, width - 4);
 }
 
 static const prog_char analysis_names[] PROGMEM = "avg.min.max.jit.";

@@ -39,7 +39,9 @@
 namespace module_tester {
 
 // Lines of the gate input page.
-static const uint8_t kClockAnalysisFirstLine = 3;
+static const uint8_t kLatencyFirstLine = 3;
+static const uint8_t kClockAnalysisFirstLine =
+    kLatencyFirstLine + LATENCY_NUM_LINES;
 static const uint8_t kCableTesterFirstLine =
     kClockAnalysisFirstLine + CLOCK_ANALYSIS_NUM_LINES;
 static const uint8_t kMidiMonitorFirstLine =
@@ -214,6 +216,9 @@ void Ui::OnClick() {
     } else if (active_control_ >= kClockAnalysisFirstLine &&
         active_control_ < kCableTesterFirstLine) {
       pulse_counter.RestartAnalysis();
+    } else if (active_control_ >= kLatencyFirstLine - 1 &&
+        active_control_ < kClockAnalysisFirstLine) {
+      pulse_counter.RestartLatencyStatistics();
     }
     return;
   }
@@ -337,6 +342,9 @@ void Ui::RedrawScreenGateIn() {
       pulse_counter.PrintDuration(line_buffer + 1, kLcdWidth - 1);
     } else if (control_id == 2) {
       pulse_counter.PrintLatency(line_buffer + 1, kLcdWidth - 1);
+    } else if (control_id < kClockAnalysisFirstLine) {
+      pulse_counter.PrintLatencyStatistics(
+          control_id - kLatencyFirstLine, line_buffer + 1, kLcdWidth - 1);
     } else if (control_id < kCableTesterFirstLine) {
       pulse_counter.PrintAnalysis(
           control_id - kClockAnalysisFirstLine, line_buffer + 1, kLcdWidth - 1);
@@ -361,6 +369,7 @@ void Ui::ChangePage(UiPage page) {
   vco_tuner.Stop();
   cable_tester.Stop();
   pulse_counter.RestartAnalysis();
+  pulse_counter.RestartLatencyStatistics();
   page_ = page;
   memcpy_P(&page_info_, &page_registry[page], sizeof(PageInfo));
   scrolling_ = 0;

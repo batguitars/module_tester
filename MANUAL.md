@@ -77,7 +77,7 @@ with a good voltmeter.
 ## Audio input
 
 The first line shows the frequency, the note, or the interval between notes: click
-on it and turn to choose. `too high` means that the signal is above 16kHz (12kHz
+on it and turn to choose. `too high` means that the signal is above 15kHz (11kHz
 when the audio output is noise). It is then ignored, so that it does not disturb the
 outputs.
 
@@ -124,7 +124,19 @@ page is selected.
 |---|---|
 | 1st | Period, frequency, or BPM with 1, 4, 8 or 24 pulses per beat (after `@`) |
 | 2nd | Pulse duration, or duty cycle |
-| `lat.` | Delay from a gate output pulse to the next gate input pulse |
+
+### Trigger delay
+
+Connect gate out to the module, and the gate output of the module to gate in. This
+measures the delay of the answer to each gate output pulse, since this page was
+selected. **Click** on any of these lines to start again. The gate period must be
+longer than the delay.
+
+| Line | Function |
+|---|---|
+| `lat.` | Last delay; `----` if there was no answer within 1.7s |
+| `lavg`, `lmin`, `lmax` | Average, shortest and longest delays (resolution: 0.03ms) |
+| `miss` | Pulses without an answer / all the pulses. Stops counting after 40000 answers or 50000 misses |
 
 ### Clock analysis
 

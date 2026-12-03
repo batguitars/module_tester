@@ -52,6 +52,15 @@ enum ClockAnalysisLine {
   CLOCK_ANALYSIS_NUM_LINES
 };
 
+// Lines of the statistics of the trigger delay.
+enum LatencyLine {
+  LATENCY_LINE_AVERAGE,
+  LATENCY_LINE_MIN,
+  LATENCY_LINE_MAX,
+  LATENCY_LINE_MISSED,
+  LATENCY_NUM_LINES
+};
+
 enum PulseCounterParameter {
   PC_PARAMETER_UNIT,
   PC_PARAMETER_DURATION_UNIT,
@@ -93,6 +102,10 @@ class PulseCounter {
   // Delay between a rising edge on the gate output and the next one on the
   // gate input. The methods below are called by the DAC interrupt.
   static inline void StartLatencyMeasurement() {
+    if (latency_running_) {
+      // No answer to the previous pulse.
+      OnLatencyMissed();
+    }
     latency_timer_ = 0;
     latency_running_ = true;
   }
@@ -100,16 +113,36 @@ class PulseCounter {
     if (latency_running_) {
       latency_ = latency_timer_;
       latency_running_ = false;
+      UpdateLatencyStatistics();
     }
   }
   static inline void TickLatencyMeasurement() {
     if (latency_running_ && ++latency_timer_ == kNoLatency) {
       latency_ = kNoLatency;
       latency_running_ = false;
+      OnLatencyMissed();
     }
   }
 
+  // Statistics of all the delays since this was called.
+  static void RestartLatencyStatistics();
+  static void PrintLatencyStatistics(
+      uint8_t line, char* buffer, uint8_t width);
+
  private:
+  // The statistics stop at these numbers of pulses: 5 digits for the total. The
+  // sum of the delays can't overflow, since they are shorter than 65535.
+  static const uint16_t kMaxLatencyCount = 40000;
+  static const uint16_t kMaxLatencyMissed = 50000;
+
+  // Inlined, since a call from here makes the DAC interrupt save more registers.
+  static inline void OnLatencyMissed() {
+    if (latency_missed_ < kMaxLatencyMissed) {
+      ++latency_missed_;
+    }
+  }
+  static void UpdateLatencyStatistics() __attribute__((noinline));
+
   static inline void UpdateAnalysis(uint32_t period) {
     if (!analysis_started_) {
       // The first edge only starts the first period.
@@ -151,6 +184,12 @@ class PulseCounter {
   static uint16_t latency_;
   static uint16_t latency_timer_;
   static bool latency_running_;
+
+  static uint32_t latency_sum_;
+  static uint16_t latency_count_;
+  static uint16_t latency_missed_;
+  static uint16_t latency_min_;
+  static uint16_t latency_max_;
   
   DISALLOW_COPY_AND_ASSIGN(PulseCounter);
 };
