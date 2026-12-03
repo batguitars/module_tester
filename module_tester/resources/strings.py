@@ -91,6 +91,7 @@ note
 velocity
 ptchbend
 modwheel
+scale
 
 saw
 square

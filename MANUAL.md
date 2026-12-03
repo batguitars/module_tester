@@ -98,7 +98,7 @@ channel, but not of the CV calibration.
 | `period` | Duration of the cycle |
 | `range` | ±1, ±2, ±5V, or 0 to +1, +2, +5V |
 | `glide` | Glide time |
-| `midi` | Note, velocity, pitch bend or modulation wheel to CV |
+| `midi` | Note, velocity, pitch bend or modulation wheel to CV. `scale`: notes, moved to the nearest note (the lower one if there are two) of the scale selected by `mode` and `root`; other modes leave the notes unchanged. Only the CV output is changed, not the audio output |
 
 ### NOTES
 

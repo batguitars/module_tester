@@ -580,56 +580,79 @@ uint8_t SignalGenerator::NumCvSteps() {
 }
 
 /* static */
+const prog_uint8_t* SignalGenerator::ScaleTable(uint8_t* size) {
+  *size = 7;
+  switch (data_.cv.mode) {
+    case CV_MODE_MAJOR_SCALE_ARP:
+      return major_scale;
+    case CV_MODE_MINOR_SCALE_ARP:
+      return minor_scale;
+    case CV_MODE_MAJOR_PENTATONIC_ARP:
+      *size = 5;
+      return major_pentatonic;
+    case CV_MODE_MINOR_PENTATONIC_ARP:
+      *size = 5;
+      return minor_pentatonic;
+    case CV_MODE_HARMONIC_MINOR_SCALE_ARP:
+      return harmonic_minor_scale;
+    case CV_MODE_DORIAN_SCALE_ARP:
+      return dorian_scale;
+    case CV_MODE_BLUES_SCALE_ARP:
+      *size = 6;
+      return blues_scale;
+    case CV_MODE_WHOLE_TONE_SCALE_ARP:
+      *size = 6;
+      return whole_tone_scale;
+    default:
+      return NULL;
+  }
+}
+
+/* static */
+int16_t SignalGenerator::QuantizeNote(uint8_t note) {
+  uint8_t size;
+  const prog_uint8_t* scale = ScaleTable(&size);
+  if (!scale) {
+    return note;
+  }
+  // Semitones above the root.
+  uint8_t semitone = note + 12 - data_.cv_root;
+  while (semitone >= 12) {
+    semitone -= 12;
+  }
+  // From the root to the root of the next octave. The lowest of two notes at
+  // the same distance is selected.
+  int8_t best = 127;
+  uint8_t best_distance = 127;
+  for (uint8_t i = 0; i <= size; ++i) {
+    int8_t delta = (i == size ? 12 : pgm_read_byte(scale + i)) - semitone;
+    uint8_t distance = delta < 0 ? -delta : delta;
+    if (distance < best_distance) {
+      best_distance = distance;
+      best = delta;
+    }
+  }
+  return static_cast<int16_t>(note) + best;
+}
+
+/* static */
 int16_t SignalGenerator::ScaleLevel(uint8_t step) {
   // Level of a step of the arpeggios and scales.
   uint8_t semitone = data_.cv_root;
-  const prog_uint8_t* scale = NULL;
-  uint8_t size = 7;
-  switch (data_.cv.mode) {
-    case CV_MODE_1_OCTAVE_ARP:
-      semitone += step ? 0 : 12;
-      break;
-    case CV_MODE_2_OCTAVE_ARP:
-      semitone += step ? 0 : 24;
-      break;
-    case CV_MODE_MAJOR_SCALE_ARP:
-      scale = major_scale;
-      break;
-    case CV_MODE_MINOR_SCALE_ARP:
-      scale = minor_scale;
-      break;
-    case CV_MODE_MAJOR_PENTATONIC_ARP:
-      scale = major_pentatonic;
-      size = 5;
-      break;
-    case CV_MODE_MINOR_PENTATONIC_ARP:
-      scale = minor_pentatonic;
-      size = 5;
-      break;
-    case CV_MODE_HARMONIC_MINOR_SCALE_ARP:
-      scale = harmonic_minor_scale;
-      break;
-    case CV_MODE_DORIAN_SCALE_ARP:
-      scale = dorian_scale;
-      break;
-    case CV_MODE_BLUES_SCALE_ARP:
-      scale = blues_scale;
-      size = 6;
-      break;
-    case CV_MODE_WHOLE_TONE_SCALE_ARP:
-      scale = whole_tone_scale;
-      size = 6;
-      break;
-    default:
-      semitone += step;
-      break;
-  }
+  uint8_t size;
+  const prog_uint8_t* scale = ScaleTable(&size);
   if (scale) {
     while (step >= size) {
       step -= size;
       semitone += 12;
     }
     semitone += pgm_read_byte(scale + step);
+  } else if (data_.cv.mode == CV_MODE_1_OCTAVE_ARP) {
+    semitone += step ? 0 : 12;
+  } else if (data_.cv.mode == CV_MODE_2_OCTAVE_ARP) {
+    semitone += step ? 0 : 24;
+  } else {
+    semitone += step;
   }
   // 4096 / 12 levels per semitone, rounded.
   return kCv1V + (static_cast<uint16_t>(semitone) * 1024 + 1) / 3;
@@ -659,10 +682,14 @@ void SignalGenerator::RenderCv() {
     int16_t level = 0;
     switch (data_.cv.midi_mode) {
       case CV_MIDI_MODE_NOTE:
+      case CV_MIDI_MODE_SCALE:
         {
           if (note_stack_.size()) {
             // 1V/octave, with C2 (note 36) at 0V, rounded to 1/4096V.
             int16_t note = note_stack_.most_recent_note().note;
+            if (data_.cv.midi_mode == CV_MIDI_MODE_SCALE) {
+              note = QuantizeNote(note);
+            }
             int32_t x = static_cast<int32_t>(note - 36) * (kCvLevelsPerVolt / 4);
             last_note_value_ = (x + (x >= 0 ? 1 : -1)) / 3;
           }
@@ -683,7 +710,8 @@ void SignalGenerator::RenderCv() {
         value = modulation_ << 9;
         break;
     }
-    if (data_.cv.midi_mode != CV_MIDI_MODE_NOTE) {
+    if (data_.cv.midi_mode != CV_MIDI_MODE_NOTE &&
+        data_.cv.midi_mode != CV_MIDI_MODE_SCALE) {
       level = ScaleToRange(value, minimum, span);
     }
     for (uint8_t i = 0; i < kCvBlockSize; ++i) {

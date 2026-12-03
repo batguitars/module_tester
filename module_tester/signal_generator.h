@@ -20,6 +20,8 @@
 #ifndef MODULE_TESTER_SIGNAL_GENERATOR_H_
 #define MODULE_TESTER_SIGNAL_GENERATOR_H_
 
+#include <avr/pgmspace.h>
+
 #include "avrlib/base.h"
 #include "avrlib/ring_buffer.h"
 
@@ -87,6 +89,13 @@ enum CvMode {
   CV_MODE_WHOLE_TONE_SCALE_ARP
 };
 
+// Modes with a table of notes.
+inline bool HasCvScaleTable(uint8_t mode) {
+  return (mode >= CV_MODE_MAJOR_SCALE_ARP &&
+          mode <= CV_MODE_MINOR_PENTATONIC_ARP) ||
+      mode >= CV_MODE_HARMONIC_MINOR_SCALE_ARP;
+}
+
 // Arpeggios and scales.
 inline bool IsCvScale(uint8_t mode) {
   return (mode >= CV_MODE_1_OCTAVE_ARP &&
@@ -128,6 +137,8 @@ enum CvMidiMode {
   CV_MIDI_MODE_VELOCITY,
   CV_MIDI_MODE_PITCH_BEND,
   CV_MIDI_MODE_MOD_WHEEL,
+  // Notes, moved to the nearest note of the selected scale.
+  CV_MIDI_MODE_SCALE,
 };
 
 enum AudioMode {
@@ -520,6 +531,9 @@ class SignalGenerator {
   static uint16_t GatePulseLength(uint32_t interval);
   static uint8_t NumCvSteps();
   static int16_t ScaleLevel(uint8_t step);
+  // Table of notes of the selected scale, or NULL if it has none.
+  static const prog_uint8_t* ScaleTable(uint8_t* size);
+  static int16_t QuantizeNote(uint8_t note);
   static void ApplyGlide();
   static void RenderAudioBandLimited();
   static void RenderAudioSine();

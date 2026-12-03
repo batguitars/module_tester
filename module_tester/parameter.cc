@@ -245,7 +245,7 @@ static const prog_Parameter parameters[] PROGMEM = {
     STR_GLIDE },
 
   { SG_PRM_CV_MIDI_MODE,
-    STR___OFF, CV_MIDI_MODE_OFF, CV_MIDI_MODE_MOD_WHEEL,
+    STR___OFF, CV_MIDI_MODE_OFF, CV_MIDI_MODE_SCALE,
     STR_MIDI },
 
   { SG_PRM_CV_ROOT,
@@ -378,6 +378,7 @@ bool ParameterManager::IsUsed(uint8_t index) {
   bool gate_cv_step = !s.gate.midi_mode &&
       s.gate_source == GATE_SOURCE_CV_STEP;
   bool cv_internal = !s.cv.midi_mode;
+  bool cv_quantized = s.cv.midi_mode == CV_MIDI_MODE_SCALE;
   bool cv_lfo = cv_internal && s.cv.mode <= CV_MODE_SINE_LFO;
   bool cv_notes = cv_internal && IsCvScale(s.cv.mode);
   // The gate can follow the steps even if the voltage is constant.
@@ -398,7 +399,7 @@ bool ParameterManager::IsUsed(uint8_t index) {
       return gate_pattern;
 
     case PRM_CV_MODE:
-      return cv_internal;
+      return cv_internal || cv_quantized;
 
     case PRM_CV_FIXED_LEVEL:
       return cv_internal && s.cv.mode == CV_MODE_FIXED;
@@ -411,10 +412,11 @@ bool ParameterManager::IsUsed(uint8_t index) {
       return cv_steps;
 
     case PRM_CV_RANGE:
-      return cv_lfo || (s.cv.midi_mode && s.cv.midi_mode != CV_MIDI_MODE_NOTE);
+      return cv_lfo || (s.cv.midi_mode &&
+          s.cv.midi_mode != CV_MIDI_MODE_NOTE && !cv_quantized);
 
     case PRM_CV_ROOT:
-      return cv_notes;
+      return cv_notes || (cv_quantized && HasCvScaleTable(s.cv.mode));
 
     case PRM_CV_OCTAVES:
       return cv_notes && s.cv.mode >= CV_MODE_CHROMATIC_SCALE_ARP;
