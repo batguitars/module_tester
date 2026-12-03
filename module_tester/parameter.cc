@@ -140,6 +140,13 @@ void Parameter::Format(
   AlignRight(buffer - 1, width + 1);
 }
 
+void Parameter::FormatUnused(char* buffer, uint8_t width) const {
+  ResourcesManager::LoadStringResource(name, buffer, 6);
+  AlignLeft(buffer, 6);
+  strcpy_P(buffer + 6, PSTR("--"));
+  AlignRight(buffer + 6, width - 6);
+}
+
 static const prog_Parameter parameters[] PROGMEM = {
   // Same order as GlobalParameter.
   { SG_PRM_CLOCK_TEMPO,
@@ -360,6 +367,79 @@ uint8_t ParameterManager::GetValue(const Parameter& parameter) {
     const uint8_t* bytes = static_cast<const uint8_t*>(
       static_cast<const void*>(&signal_generator.data()));
     return bytes[parameter.offset];
+  }
+}
+
+/* static */
+bool ParameterManager::IsUsed(uint8_t index) {
+  const SignalGeneratorSettings& s = signal_generator.data();
+  // The period and pulse duration of the gate are always used, by the bursts.
+  bool gate_pattern = !s.gate.midi_mode && s.gate_source != GATE_SOURCE_MANUAL;
+  bool gate_cv_step = !s.gate.midi_mode &&
+      s.gate_source == GATE_SOURCE_CV_STEP;
+  bool cv_internal = !s.cv.midi_mode;
+  bool cv_lfo = cv_internal && s.cv.mode <= CV_MODE_SINE_LFO;
+  bool cv_notes = cv_internal && s.cv.mode >= CV_MODE_1_OCTAVE_ARP &&
+      s.cv.mode <= CV_MODE_MINOR_PENTATONIC_ARP;
+  // The gate can follow the steps even if the voltage is constant.
+  bool cv_steps = cv_lfo || cv_notes || (cv_internal && gate_cv_step);
+  bool audio_pitch = s.audio.mode != AUDIO_MODE_NOISE;
+
+  switch (index) {
+    case PRM_CLOCK_TEMPO:
+    case PRM_CLOCK_SWING:
+      return !s.clock.midi_mode;
+
+    case PRM_GATE_SOURCE:
+      return !s.gate.midi_mode;
+
+    case PRM_GATE_STEPS:
+    case PRM_GATE_FILLS:
+    case PRM_GATE_PROBABILITY:
+      return gate_pattern;
+
+    case PRM_CV_MODE:
+      return cv_internal;
+
+    case PRM_CV_FIXED_LEVEL:
+      return cv_internal && s.cv.mode == CV_MODE_FIXED;
+
+    case PRM_CV_PERIOD:
+      if (s.cv_step_source == CV_STEP_SOURCE_GATE_IN) {
+        // The pulses sample the LFO.
+        return cv_lfo && !s.cv_random;
+      }
+      return cv_steps;
+
+    case PRM_CV_RANGE:
+      return cv_lfo || (s.cv.midi_mode && s.cv.midi_mode != CV_MIDI_MODE_NOTE);
+
+    case PRM_CV_ROOT:
+      return cv_notes;
+
+    case PRM_CV_OCTAVES:
+      return cv_notes && s.cv.mode >= CV_MODE_CHROMATIC_SCALE_ARP;
+
+    case PRM_CV_RANDOM:
+      return cv_lfo || cv_notes;
+
+    case PRM_CV_STEP_SOURCE:
+      return cv_steps;
+
+    case PRM_SYNTH_FREQUENCY:
+      return audio_pitch && !s.audio_sweep &&
+          s.audio.midi_mode != AUDIO_MIDI_MODE_NOTE &&
+          s.audio.midi_mode != AUDIO_MIDI_MODE_ON;
+
+    case PRM_SYNTH_SWEEP:
+      return audio_pitch;
+
+    case PRM_SYNTH_ATTACK:
+    case PRM_SYNTH_DECAY:
+      return s.audio.envelope_mode == AUDIO_ENVELOPE_MODE_AD;
+
+    default:
+      return true;
   }
 }
 

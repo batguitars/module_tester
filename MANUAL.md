@@ -7,8 +7,14 @@ next sub-page; after the last one, it goes back to the first. The title, for exa
 Turn the encoder to move between lines, click to edit a value, and click again when
 done. Settings are saved when you finish editing. Turn the encoder faster to change
 `tempo`, the CV `level` and `freq.` in larger steps. While editing, the button of the
-current page ends editing instead. On some lines a click starts or stops something
+current page cancels: the previous value is restored. The button of another page keeps
+the value, as a click does. On some lines a click starts or stops something
 (marked **click** below). Each page opens at the sub-page and line where you left it.
+At power-on, the module opens the last sub-page that was shown for more than 2 seconds.
+
+`--` instead of a value means that it has no effect with the other settings: for example
+the `level` of the CV output when `mode` is not `fixed`. It can still be edited: click to
+see the value.
 
 The mark at the left of the selected line shows what a click does: `>` edits the value,
 a filled triangle does something (start, stop, load...), and a hollow one does nothing. The arrow at

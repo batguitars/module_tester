@@ -36,6 +36,12 @@ static uint8_t* const kPresetsEepromAddress = (uint8_t*)(128);
 static const uint8_t kPresetEepromSize = 64;
 static const uint8_t kNoPreset = 0xff;
 
+// After the presets. The last sub-page changes often: each time, it is written
+// to the next byte, and the others are erased, to spread the wear.
+static uint8_t* const kPageEepromAddress = (uint8_t*)(384);
+static const uint8_t kNumPageBytes = 32;
+static const uint8_t kNoPage = 0xff;
+
 /* static */
 SettingsImage SettingsStorage::image_;
 
@@ -44,6 +50,15 @@ uint8_t SettingsStorage::write_index_ = sizeof(SettingsImage);
 
 /* static */
 uint8_t* SettingsStorage::address_;
+
+/* static */
+uint8_t SettingsStorage::page_ = kNoPage;
+
+/* static */
+uint8_t SettingsStorage::page_position_;
+
+/* static */
+uint8_t SettingsStorage::page_write_index_ = kNumPageBytes;
 
 /* static */
 bool SettingsStorage::save_pending_;
@@ -174,7 +189,33 @@ void SettingsStorage::Tick() {
   } else if (save_pending_) {
     save_pending_ = false;
     StartWriting(kSettingsEepromAddress);
+  } else if (page_write_index_ < kNumPageBytes) {
+    // Starts with the new byte. Only writes the bytes which have changed.
+    uint8_t i = (page_position_ + page_write_index_) % kNumPageBytes;
+    eeprom_update_byte(
+        kPageEepromAddress + i, page_write_index_ ? kNoPage : page_);
+    ++page_write_index_;
   }
+}
+
+/* static */
+uint8_t SettingsStorage::LoadPage() {
+  for (uint8_t i = 0; i < kNumPageBytes; ++i) {
+    uint8_t page = eeprom_read_byte(kPageEepromAddress + i);
+    if (page != kNoPage) {
+      page_ = page;
+      page_position_ = i;
+      break;
+    }
+  }
+  return page_;
+}
+
+/* static */
+void SettingsStorage::SavePage(uint8_t page) {
+  page_ = page;
+  page_position_ = (page_position_ + 1) % kNumPageBytes;
+  page_write_index_ = 0;
 }
 
 /* extern */

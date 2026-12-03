@@ -40,6 +40,8 @@
 namespace module_tester {
 
 static const uint16_t kTitleDurationMs = 700;
+// The sub-pages which are only passed through are not saved.
+static const uint16_t kSavePageDelayMs = 2000;
 
 static const prog_SubPageInfo sub_pages[UI_SUB_PAGE_LAST] PROGMEM = {
   { UI_PAGE_CLOCK_OUT, 5, PRM_CLOCK_TEMPO, "CLOCK" },
@@ -91,6 +93,8 @@ bool Ui::editing_;
 uint8_t Ui::guide_step_;
 uint8_t Ui::sub_page_;
 uint8_t Ui::preset_;
+uint8_t Ui::previous_value_;
+uint32_t Ui::sub_page_time_;
 uint8_t Ui::preset_message_;
 uint8_t Ui::page_sub_page_[kNumPages];
 int8_t Ui::sub_page_active_control_[UI_SUB_PAGE_LAST];
@@ -124,7 +128,9 @@ void Ui::Init() {
   }
   pulse_counter.RestartAnalysis();
   pulse_counter.RestartLatencyStatistics();
-  ChangeSubPage(UI_SUB_PAGE_CLOCK);
+  uint8_t sub_page = settings_storage.LoadPage();
+  ChangeSubPage(
+      sub_page < UI_SUB_PAGE_LAST ? sub_page : UI_SUB_PAGE_CLOCK);
   display.Clear();
   lcd.SetCustomCharMapRes(&chr_special_characters[0], 7, 1);
   RedrawScreen();
@@ -274,6 +280,7 @@ void Ui::OnClick() {
       }
       // Not a setting: nothing to save.
       editing_ = !editing_;
+      previous_value_ = preset_;
       return;
 
     case UI_SUB_PAGE_FREQUENCY:
@@ -310,9 +317,28 @@ void Ui::OnClick() {
       return;
   }
   editing_ = !editing_;
-  if (!editing_) {
+  if (editing_) {
+    previous_value_ = parameter_manager.GetValue(parameter_manager.parameter(
+        page_info_.first_parameter + active_control_));
+  } else {
     settings_storage.RequestSave();
   }
+}
+
+/* static */
+void Ui::CancelEditing() {
+  if (sub_page_ == UI_SUB_PAGE_PRESETS) {
+    preset_ = previous_value_;
+  } else {
+    uint8_t index = page_info_.first_parameter + active_control_;
+    parameter_manager.SetValue(
+        parameter_manager.parameter(index), previous_value_);
+    if (index == PRM_MIDI_CHANNEL) {
+      signal_generator.AllNotesOff();
+    }
+  }
+  editing_ = false;
+  ShowMessage(PSTR("CANCELLED"));
 }
 
 // Shorter ranges are quick enough to go through.
@@ -511,13 +537,15 @@ void Ui::PrintLine(uint8_t control_id, char* line_buffer) {
         }
         AlignRight(buffer + 5, width - 5);
       } else {
-        const Parameter& p = parameter_manager.parameter(
-            page_info_.first_parameter + control_id);
-        p.Format(
-            parameter_manager.GetValue(p),
-            editing_ && control_id == active_control_ ? '>' : ' ',
-            buffer,
-            width);
+        uint8_t index = page_info_.first_parameter + control_id;
+        const Parameter& p = parameter_manager.parameter(index);
+        bool edited = editing_ && control_id == active_control_;
+        if (edited || parameter_manager.IsUsed(index)) {
+          p.Format(
+              parameter_manager.GetValue(p), edited ? '>' : ' ', buffer, width);
+        } else {
+          p.FormatUnused(buffer, width);
+        }
       }
       break;
   }
@@ -602,7 +630,9 @@ void Ui::OnPageButton(UiPage page) {
   CancelReset();
   if (page != page_) {
     ChangeSubPage(page_sub_page_[page]);
-  } else if (editing_ || guide_step_) {
+  } else if (editing_) {
+    CancelEditing();
+  } else if (guide_step_) {
     EndEditing();
   } else {
     // Next sub-page.
@@ -642,6 +672,7 @@ void Ui::ChangeSubPage(uint8_t sub_page) {
   memcpy_P(&page_info_, &sub_pages[sub_page], sizeof(SubPageInfo));
   active_control_ = sub_page_active_control_[sub_page];
   scrolling_ = sub_page_scrolling_[sub_page];
+  sub_page_time_ = milliseconds();
   ShowMessage(NULL);
 }
 
@@ -730,6 +761,10 @@ void Ui::DoEvents() {
     redraw = true;
   }
   UpdateCalibrationMode();
+
+  if (milliseconds() - sub_page_time_ > kSavePageDelayMs) {
+    settings_storage.RequestSavePage(sub_page_);
+  }
 
   if (title_visible_ && milliseconds() - title_time_ > kTitleDurationMs) {
     title_visible_ = false;
