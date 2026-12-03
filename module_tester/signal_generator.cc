@@ -62,6 +62,9 @@ bool SignalGenerator::cv_calibration_mode_;
 uint8_t SignalGenerator::calibration_write_index_ = 0xff;
 
 /* static */
+volatile bool SignalGenerator::test_mode_;
+
+/* static */
 bool SignalGenerator::tuning_enabled_;
 
 /* static */
@@ -227,6 +230,40 @@ void SignalGenerator::SyncCalibration() {
   }
 }
 
+// Periods of the test signals, in CV samples (4 DAC interrupts, or 102us). They
+// are known by the cable tester.
+static const uint8_t kTestClockPeriod = 98;
+static const uint8_t kTestGatePeriod = 66;
+static const uint8_t kTestCvPeriod = 140;
+// 523Hz, or 74.9 DAC interrupts.
+static const uint8_t kTestAudioFrequency = 69;
+
+/* static */
+void SignalGenerator::RenderTest() {
+  static uint8_t clock = 0;
+  static uint8_t gate = 0;
+  static uint8_t cv = 0;
+  uint16_t bits[kCvBlockSize];
+  for (uint8_t i = 0; i < kCvBlockSize; ++i) {
+    if (++clock >= kTestClockPeriod) {
+      clock = 0;
+    }
+    if (++gate >= kTestGatePeriod) {
+      gate = 0;
+    }
+    if (++cv >= kTestCvPeriod) {
+      cv = 0;
+    }
+    bits[i] = (clock < kTestClockPeriod / 2 ? 0x8000 : 0) |
+        (gate < kTestGatePeriod / 2 ? 0x4000 : 0);
+    cv_levels_[i] = (cv < kTestCvPeriod / 2 ? 5 : -5) * kCvLevelsPerVolt;
+  }
+  CalibrateCv();
+  for (uint8_t i = 0; i < kCvBlockSize; ++i) {
+    cv_samples_[i] |= bits[i];
+  }
+}
+
 /* static */
 void SignalGenerator::Render() {
   Gpio<PortD, 7>::set_mode(DIGITAL_OUTPUT);
@@ -262,6 +299,11 @@ void SignalGenerator::Render() {
       }
       AudioRenderFn render_fn;
       memcpy_P(&render_fn, fn_table_ + data_.audio.mode, sizeof(AudioRenderFn));
+      if (test_mode_) {
+        state_.audio_phase_increment = pgm_read_dword(
+            lut_audio_phase_increment + kTestAudioFrequency);
+        render_fn = &SignalGenerator::RenderAudioSine;
+      }
       (*render_fn)();
       Gpio<PortD, 7>::Low();
     }
@@ -269,10 +311,14 @@ void SignalGenerator::Render() {
     // Render some CV samples.
     if (cv_buffer_.writable() >= kCvBlockSize) {
       busy = true;
-      UpdateIncrements();
-      RenderCv();
-      RenderClock();
-      RenderGate();
+      if (test_mode_) {
+        RenderTest();
+      } else {
+        UpdateIncrements();
+        RenderCv();
+        RenderClock();
+        RenderGate();
+      }
       for (uint8_t i = 0; i < kCvBlockSize; ++i) {
         cv_buffer_.Overwrite(cv_samples_[i]);
       }
@@ -924,7 +970,9 @@ void SignalGenerator::PrepareAmplitude() {
     }
     start = end = on ? (noise ? 512 << 4 : 4095 << 4) : 0;
   }
-  if (data_.audio_level < 20) {
+  if (test_mode_) {
+    start = end = 4095 << 4;
+  } else if (data_.audio_level < 20) {
     uint16_t gain = static_cast<uint16_t>(data_.audio_level) * 3276;
     start = U16U16MulShift16(start, gain);
     end = U16U16MulShift16(end, gain);

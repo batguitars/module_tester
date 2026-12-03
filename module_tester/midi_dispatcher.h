@@ -18,6 +18,7 @@
 #ifndef MODULE_TESTER_MIDI_DISPATCHER_H_
 #define MODULE_TESTER_MIDI_DISPATCHER_H_
 
+#include "module_tester/midi_monitor.h"
 #include "module_tester/signal_generator.h"
 
 #include "midi/midi.h"
@@ -96,6 +97,7 @@ class MidiDispatcher : public midi::MidiDevice {
       uint8_t* data,
       uint8_t data_size,
       uint8_t accepted_channel) {
+    midi_monitor.OnMessage(status, data);
   }
   
  private:

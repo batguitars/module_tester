@@ -21,8 +21,10 @@
 
 #include "avrlib/string.h"
 
+#include "module_tester/cable_tester.h"
 #include "module_tester/display.h"
 #include "module_tester/frequency_counter.h"
+#include "module_tester/midi_monitor.h"
 #include "module_tester/parameter.h"
 #include "module_tester/pulse_counter.h"
 #include "module_tester/settings_storage.h"
@@ -30,6 +32,11 @@
 #include "module_tester/vco_tuner.h"
 
 namespace module_tester {
+
+// Lines of the gate input page.
+static const uint8_t kCableTesterFirstLine = 3;
+static const uint8_t kMidiMonitorFirstLine =
+    kCableTesterFirstLine + CABLE_TESTER_NUM_LINES;
 
 const prog_PageInfo page_registry[] PROGMEM = {
   // Clock output
@@ -59,7 +66,7 @@ const prog_PageInfo page_registry[] PROGMEM = {
   },
   // Gate input
   {
-    3,
+    kMidiMonitorFirstLine + MIDI_MONITOR_NUM_LINES,
     PRM_PULSE_COUNTER_UNIT
   }
 };
@@ -124,7 +131,11 @@ void Ui::OnClick() {
     return;
   }
   if (page_ == UI_PAGE_GATE_IN && active_control_ > 1) {
-    return;  // The latency is read-only.
+    // Start/stop the test; the other lines are read-only.
+    if (active_control_ == kCableTesterFirstLine + CABLE_TESTER_LINE_TEST) {
+      cable_tester.OnClick(CABLE_TESTER_LINE_TEST);
+    }
+    return;
   }
   editing_ = !editing_;
   if (!editing_) {
@@ -225,8 +236,14 @@ void Ui::RedrawScreenGateIn() {
       pulse_counter.PrintPeriod(line_buffer + 1, kLcdWidth - 1);
     } else if (control_id == 1) {
       pulse_counter.PrintDuration(line_buffer + 1, kLcdWidth - 1);
-    } else {
+    } else if (control_id == 2) {
       pulse_counter.PrintLatency(line_buffer + 1, kLcdWidth - 1);
+    } else if (control_id < kMidiMonitorFirstLine) {
+      cable_tester.Print(
+          control_id - kCableTesterFirstLine, line_buffer + 1, kLcdWidth - 1);
+    } else {
+      midi_monitor.Print(
+          control_id - kMidiMonitorFirstLine, line_buffer + 1, kLcdWidth - 1);
     }
     display.Print(i, line_buffer);
   }
@@ -239,6 +256,7 @@ void Ui::ChangePage(UiPage page) {
     settings_storage.RequestSave();
   }
   vco_tuner.Stop();
+  cable_tester.Stop();
   page_ = page;
   memcpy_P(&page_info_, &page_registry[page], sizeof(PageInfo));
   scrolling_ = 0;

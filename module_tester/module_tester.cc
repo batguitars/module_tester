@@ -23,9 +23,11 @@
 
 #include "midi/midi.h"
 
+#include "module_tester/cable_tester.h"
 #include "module_tester/frequency_counter.h"
 #include "module_tester/hardware_config.h"
 #include "module_tester/midi_dispatcher.h"
+#include "module_tester/midi_monitor.h"
 #include "module_tester/pulse_counter.h"
 #include "module_tester/settings_storage.h"
 #include "module_tester/signal_generator.h"
@@ -56,20 +58,22 @@ inline void PollMidiIn() {
   if (midi_io.readable()) {
     uint8_t byte = midi_io.ImmediateRead();
     if (byte == 0xf8) {
+      midi_monitor.OnClock();
       // Also modified by the DAC interrupt.
       if (signal_generator.data().clock.midi_mode) {
         ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
           ++midi_clock_ticks;
         }
       }
-    } else if (byte == 0xfa) {
-      // MIDI start: the next clock is on the beat, and sends a pulse.
-      ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
-        uint8_t prescaler = signal_generator.clock_prescaler();
-        midi_clock_ticks = prescaler ? prescaler - 1 : 0;
-        signal_generator.RestartMidiClock();
-      }
     } else {
+      if (byte == 0xfa) {
+        // MIDI start: the next clock is on the beat, and sends a pulse.
+        ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+          uint8_t prescaler = signal_generator.clock_prescaler();
+          midi_clock_ticks = prescaler ? prescaler - 1 : 0;
+          signal_generator.RestartMidiClock();
+        }
+      }
       midi_in_buffer.NonBlockingWrite(byte);
     }
   }
@@ -107,6 +111,7 @@ ISR(TIMER1_CAPT_vect) {
   previous_time = current_time;
   num_overflows = 0;
   frequency_counter.UpdateFrequencyMeasurement(interval);
+  cable_tester.OnAudioEdge(interval);
 }
 
 ISR(TIMER1_OVF_vect) {
@@ -123,6 +128,7 @@ static uint8_t gate_output_state;
 static void __attribute__((noinline)) OnGateInputRise() {
   pulse_counter.UpdatePulseMeasurement(pulse_duration, pulse_period.value);
   pulse_counter.StopLatencyMeasurement();
+  cable_tester.OnGateEdge(pulse_period.value);
   signal_generator.Trigger();
 }
 
@@ -136,7 +142,8 @@ ISR(TIMER2_OVF_vect) {
     cv_sample.value = signal_generator.ReadCvSample();
     sample_12bits.value = (cv_sample.value & 0x0fff) | 0x9000;
     dac_interface.Overwrite(sample_12bits.bytes[1]);
-    if (signal_generator.data().clock.midi_mode) {
+    if (signal_generator.data().clock.midi_mode &&
+        !signal_generator.test_mode()) {
       uint8_t prescaler = signal_generator.clock_prescaler();
       if (midi_clock_ticks >= prescaler) {
         midi_clock_ticks -= prescaler;
@@ -229,6 +236,7 @@ int main(void) {
     // Handle UI events
     ui.DoEvents();
     vco_tuner.Tick();
+    cable_tester.Tick();
     signal_generator.TickCalibrationSave();
     settings_storage.Tick();
     

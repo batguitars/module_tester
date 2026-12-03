@@ -452,6 +452,11 @@ class SignalGenerator {
     state_.burst_remaining = data_.gate_burst;
     state_.burst_phase = 0xffffffff;
   }
+  // Sends the signals of the cable and self test on all outputs.
+  static void set_test_mode(bool test_mode) {
+    test_mode_ = test_mode;
+  }
+  static inline bool test_mode() { return test_mode_; }
   // Forces the CV output to a multiple of 0.5V (VCO tuning helper).
   static void set_tuning_level(bool enabled, uint8_t half_volts) {
     tuning_enabled_ = enabled;
@@ -489,6 +494,7 @@ class SignalGenerator {
   static void RenderClock();
   static void RenderGate();
   static void RenderCv();
+  static void RenderTest();
   static void CalibrateCv();
   static void UpdateCalibrationCode(uint8_t point);
   
@@ -520,6 +526,7 @@ class SignalGenerator {
   static uint8_t modulation_;
   static bool cv_calibration_mode_;
   static uint8_t calibration_write_index_;
+  static volatile bool test_mode_;
   static bool tuning_enabled_;
   static uint8_t tuning_half_volts_;
   // Bit n is set when a CV step starts at sample n of the block.
