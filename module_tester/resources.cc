@@ -84,6 +84,7 @@ static const prog_char str_att_dec[] PROGMEM = "att/dec";
 static const prog_char str_velocity[] PROGMEM = "velocity";
 static const prog_char str_ptchbend[] PROGMEM = "ptchbend";
 static const prog_char str_modwheel[] PROGMEM = "modwheel";
+static const prog_char str_scale[] PROGMEM = "scale";
 static const prog_char str_saw[] PROGMEM = "saw";
 static const prog_char str_noise[] PROGMEM = "noise";
 static const prog_char str_10hz[] PROGMEM = "10Hz";
@@ -194,6 +195,7 @@ PROGMEM const prog_char* const string_table[] = {
   str_velocity,
   str_ptchbend,
   str_modwheel,
+  str_scale,
   str_saw,
   str_square,
   str_triangle,
