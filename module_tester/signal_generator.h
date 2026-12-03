@@ -272,6 +272,9 @@ enum SignalGeneratorParameter {
 
   SG_PRM_AUDIO_SWEEP,
   SG_PRM_AUDIO_LEVEL,
+
+  SG_PRM_MIDI_CHANNEL,
+  SG_PRM_RESET_CONFIRM,
 };
 
 struct AudioBufferSpecs {
@@ -321,6 +324,8 @@ struct SignalGeneratorSettings {
   uint8_t gate_burst;
   AudioSweep audio_sweep;
   uint8_t audio_level;  // In 5% steps.
+  uint8_t midi_channel;  // 0 is all channels, otherwise 1 to 16.
+  uint8_t reset_confirm;  // Set after the first click on "reset".
 };
 
 struct SignalGeneratorState {
@@ -420,10 +425,20 @@ class SignalGenerator {
       RaiseClockPulse();
     }
   }
+  // Called when MIDI Start is received, with interrupts disabled: the next
+  // pulse will not be skipped by the divider.
+  static inline void RestartMidiClock() {
+    state_.clock_divider_counter = data_.clock_divider - 1;
+  }
   static inline uint8_t clock_prescaler() { return state_.clock_prescaler; }
 
   static void LoadCalibration();
+  // Saves the calibration table in the background: TickCalibrationSave() writes
+  // at most one byte each time, and never waits.
   static void SaveCalibration();
+  static void TickCalibrationSave();
+  // Restores the default settings, but not the calibration.
+  static void ResetSettings();
   static void SyncCalibration();
   static inline bool cv_calibration_mode() {
     return cv_calibration_mode_;
@@ -445,6 +460,15 @@ class SignalGenerator {
 
   static void NoteOn(uint8_t note, uint8_t velocity);
   static void NoteOff(uint8_t note);
+  static void AllNotesOff() {
+    note_stack_.Clear();
+  }
+  // Also cuts the envelope and the gate pulse.
+  static void AllSoundOff();
+  static void ResetControllers() {
+    pitch_bend_ = 8192;
+    modulation_ = 0;
+  }
   static inline void PitchBend(uint16_t pitch_bend) {
     pitch_bend_ = pitch_bend;
   }
@@ -495,6 +519,7 @@ class SignalGenerator {
   static uint16_t pitch_bend_;
   static uint8_t modulation_;
   static bool cv_calibration_mode_;
+  static uint8_t calibration_write_index_;
   static bool tuning_enabled_;
   static uint8_t tuning_volts_;
   // Bit n is set when a CV step starts at sample n of the block.

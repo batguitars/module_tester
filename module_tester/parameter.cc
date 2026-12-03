@@ -118,6 +118,12 @@ void Parameter::Format(
   } else if (unit == UNIT_5_PERCENT) {
     UnsafeItoa<int16_t>(value * 5, width, buffer);
     strcat(buffer, "%");
+  } else if (unit == UNIT_MIDI_CHANNEL) {
+    if (value) {
+      UnsafeItoa<int16_t>(value, width, buffer);
+    } else {
+      strcpy_P(buffer, PSTR("all"));
+    }
   } else if (unit == UNIT_NOTE_FREQUENCY) {
     if (value >= 9) {
       PrintNote(value - 9 + 12, buffer);
@@ -159,6 +165,16 @@ static const prog_Parameter parameters[] PROGMEM = {
   { SG_PRM_CLOCK_MIDI_MODE,
     STR_OFF, 0, 1,
     STR_MIDI },
+
+  // Used by all the MIDI functions; 0 is all channels.
+  { SG_PRM_MIDI_CHANNEL,
+    UNIT_MIDI_CHANNEL, 0, 16,
+    STR_CHAN_ },
+
+  // Not a value: clicking twice on it restores the default settings.
+  { SG_PRM_RESET_CONFIRM,
+    STR_CLICK, 0, 1,
+    STR_RESET },
   
   // 4
   { SG_PRM_GATE_PERIOD,

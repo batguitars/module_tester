@@ -52,11 +52,28 @@ class MidiDispatcher : public midi::MidiDevice {
   }
   static void Aftertouch(uint8_t channel, uint8_t note, uint8_t velocity) { }
   static void Aftertouch(uint8_t channel, uint8_t velocity) { }
-  static void AllSoundOff(uint8_t channel) { }
-  static void ResetAllControllers(uint8_t channel) { }
-  static void AllNotesOff(uint8_t channel) { }
-  static void OmniModeOff(uint8_t channel) { }
-  static void OmniModeOn(uint8_t channel) { }
+  static void AllSoundOff(uint8_t channel) {
+    signal_generator.AllSoundOff();
+  }
+  static void ResetAllControllers(uint8_t channel) {
+    signal_generator.ResetControllers();
+  }
+  static void AllNotesOff(uint8_t channel) {
+    signal_generator.AllNotesOff();
+  }
+  // The mode messages also turn all the notes off.
+  static void OmniModeOff(uint8_t channel) {
+    signal_generator.AllNotesOff();
+  }
+  static void OmniModeOn(uint8_t channel) {
+    signal_generator.AllNotesOff();
+  }
+  static void MonoModeOn(uint8_t channel, uint8_t num_channels) {
+    signal_generator.AllNotesOff();
+  }
+  static void PolyModeOn(uint8_t channel) {
+    signal_generator.AllNotesOff();
+  }
   static void ProgramChange(uint8_t channel, uint8_t program) { }
   
   static void Reset() { }
@@ -70,7 +87,8 @@ class MidiDispatcher : public midi::MidiDevice {
   static void SysExEnd() { }
   
   static uint8_t CheckChannel(uint8_t channel) {
-    return 1;
+    uint8_t selected = signal_generator.data().midi_channel;
+    return selected == 0 || selected == channel + 1;
   }
   
   static void RawMidiData(

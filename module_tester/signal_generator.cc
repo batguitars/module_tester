@@ -59,6 +59,9 @@ uint8_t SignalGenerator::modulation_;
 bool SignalGenerator::cv_calibration_mode_;
 
 /* static */
+uint8_t SignalGenerator::calibration_write_index_ = 0xff;
+
+/* static */
 bool SignalGenerator::tuning_enabled_;
 
 /* static */
@@ -96,6 +99,7 @@ const prog_SignalGeneratorSettings init_settings PROGMEM = {
   1, 50,
   GATE_SOURCE_PERIOD, 8, 8, 20, 1,
   AUDIO_SWEEP_OFF, 20,
+  0, 0,
 };
 
 // CV calibration data, stored in the internal EEPROM.
@@ -176,11 +180,32 @@ void SignalGenerator::LoadCalibration() {
 
 /* static */
 void SignalGenerator::SaveCalibration() {
-  CvCalibrationStorage storage;
-  storage.magic = kCalibrationMagic;
-  memcpy(storage.trim, cv_calibration_trim_, sizeof(storage.trim));
+  calibration_write_index_ = 0;
+}
+
+/* static */
+void SignalGenerator::TickCalibrationSave() {
+  if (calibration_write_index_ > kCvCalibrationNumPoints ||
+      !eeprom_is_ready()) {
+    return;
+  }
+  // The magic number is at address 0, followed by the trims. It is written
+  // last, so that an incomplete first table is not valid.
+  uint8_t i = calibration_write_index_++;
   // Only writes the bytes which have changed.
-  eeprom_update_block(&storage, kCalibrationEepromAddress, sizeof(storage));
+  if (i < kCvCalibrationNumPoints) {
+    eeprom_update_byte(
+        kCalibrationEepromAddress + 1 + i, cv_calibration_trim_[i]);
+  } else {
+    eeprom_update_byte(kCalibrationEepromAddress, kCalibrationMagic);
+  }
+}
+
+/* static */
+void SignalGenerator::ResetSettings() {
+  memcpy_P(&data_, &init_settings, sizeof(SignalGeneratorSettings));
+  data_.cv_calibration.trim = cv_calibration_trim_[data_.cv_calibration.point];
+  AllNotesOff();
 }
 
 /* static */
@@ -1028,6 +1053,16 @@ void SignalGenerator::NoteOn(uint8_t note, uint8_t velocity) {
 /* static */
 void SignalGenerator::NoteOff(uint8_t note) {
   note_stack_.NoteOff(note);
+}
+
+/* static */
+void SignalGenerator::AllSoundOff() {
+  AllNotesOff();
+  state_.gate_pulse = 0;
+  state_.burst_remaining = 0;
+  state_.ad_stage = AD_STAGE_IDLE;
+  state_.ad_level = 0;
+  state_.audio_envelope_phase = 0xffff;
 }
 
 

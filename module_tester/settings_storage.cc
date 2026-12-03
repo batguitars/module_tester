@@ -26,7 +26,7 @@
 namespace module_tester {
 
 // To be changed when the layout of the settings changes.
-static const uint8_t kSettingsMagic = 0xa1;
+static const uint8_t kSettingsMagic = 0xa2;
 
 // After the CV calibration table (at most 42 bytes, at address 0).
 static uint8_t* const kSettingsEepromAddress = (uint8_t*)(64);
@@ -74,6 +74,7 @@ void SettingsStorage::Load() {
 void SettingsStorage::RequestSave() {
   image_.magic = kSettingsMagic;
   image_.signal_generator = signal_generator.data();
+  image_.signal_generator.reset_confirm = 0;
   image_.frequency_counter = frequency_counter.data();
   image_.pulse_counter = pulse_counter.data();
   image_.checksum = Checksum();
