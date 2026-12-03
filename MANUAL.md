@@ -212,7 +212,7 @@ start again, for example after moving a cable.
 |---|---|
 | `avg.` | Average period, or average tempo when PULSE shows BPM |
 | `min.`, `max.` | Shortest and longest periods |
-| `jit.` | Difference between them. 0.03ms or so is the resolution of the input. With swing, this is not jitter |
+| `jitter` | Difference between them. 0.03ms or so is the resolution of the input. With swing, this is not jitter |
 
 ### DELAY
 
