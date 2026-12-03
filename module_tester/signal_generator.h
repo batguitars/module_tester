@@ -79,8 +79,20 @@ enum CvMode {
   CV_MODE_MINOR_PENTATONIC_ARP,
   CV_MODE_C1_NOTE,
   CV_MODE_C3_NOTE,
-  CV_MODE_FIXED
+  CV_MODE_FIXED,
+  // At the end, since the values are saved.
+  CV_MODE_HARMONIC_MINOR_SCALE_ARP,
+  CV_MODE_DORIAN_SCALE_ARP,
+  CV_MODE_BLUES_SCALE_ARP,
+  CV_MODE_WHOLE_TONE_SCALE_ARP
 };
+
+// Arpeggios and scales.
+inline bool IsCvScale(uint8_t mode) {
+  return (mode >= CV_MODE_1_OCTAVE_ARP &&
+          mode <= CV_MODE_MINOR_PENTATONIC_ARP) ||
+      mode >= CV_MODE_HARMONIC_MINOR_SCALE_ARP;
+}
 
 enum CvStepSource {
   CV_STEP_SOURCE_PERIOD,

@@ -93,7 +93,7 @@ channel, but not of the CV calibration.
 
 | Line | Function |
 |---|---|
-| `mode` | LFO shapes, arpeggios and scales, `c1 note`, `c3 note`, or `fixed` voltage |
+| `mode` | LFO shapes, arpeggios and scales, `c1 note`, `c3 note`, `fixed` voltage, then more scales: harmonic minor, Dorian, blues, whole tone |
 | `level` | Voltage in `fixed` mode, in 50mV steps |
 | `period` | Duration of the cycle |
 | `range` | ±1, ±2, ±5V, or 0 to +1, +2, +5V |
@@ -163,6 +163,9 @@ on `tune`. The tuner measures 9 notes from 0V to 4V, again and again (about 5s e
 time), using the note at 2V as the reference. It is not necessary to tune the VCO.
 Calibrate the CV output first: CV steps are 3.6 cents, so each note can be off by
 about 2 cents.
+
+A self-oscillating filter can be measured in the same way: connect CV out to its V/oct
+input and its output to audio in, and turn the resonance up until it oscillates.
 
 | Line | Function |
 |---|---|
