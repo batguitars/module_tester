@@ -165,4 +165,8 @@ manual
 gate in
 
 click
+sure?
+
+chan.
+reset
 """

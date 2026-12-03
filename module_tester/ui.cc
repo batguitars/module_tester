@@ -34,7 +34,7 @@ namespace module_tester {
 const prog_PageInfo page_registry[] PROGMEM = {
   // Clock output
   {
-    6,
+    8,
     PRM_CLOCK_TEMPO
   },
   // Gate output
@@ -95,7 +95,24 @@ void Ui::Init() {
 }
 
 /* static */
+void Ui::CancelReset() {
+  signal_generator.mutable_data()->reset_confirm = 0;
+}
+
+/* static */
 void Ui::OnClick() {
+  if (page_ == UI_PAGE_CLOCK_OUT &&
+      page_info_.first_parameter + active_control_ == PRM_RESET_SETTINGS) {
+    if (!signal_generator.data().reset_confirm) {
+      signal_generator.mutable_data()->reset_confirm = 1;
+    } else {
+      signal_generator.ResetSettings();
+      frequency_counter.Init();
+      pulse_counter.Init();
+      settings_storage.RequestSave();
+    }
+    return;
+  }
   if (page_ == UI_PAGE_GATE_OUT &&
       page_info_.first_parameter + active_control_ == PRM_GATE_FIRE) {
     signal_generator.FireBurst();
@@ -119,6 +136,7 @@ void Ui::OnClick() {
 
 /* static */
 void Ui::OnIncrement(int8_t increment) {
+  CancelReset();
   if (!editing_) {
     // Scroll to the next control.
     active_control_ += increment;
@@ -137,6 +155,10 @@ void Ui::OnIncrement(int8_t increment) {
     const Parameter& p = parameter_manager.parameter(
         page_info_.first_parameter + active_control_);
     parameter_manager.Increment(p, increment);
+    if (page_info_.first_parameter + active_control_ == PRM_MIDI_CHANNEL) {
+      // The note offs of the previous channel would be ignored.
+      signal_generator.AllNotesOff();
+    }
   }
 }
 
@@ -216,6 +238,7 @@ void Ui::RedrawScreenGateIn() {
 
 /* static */
 void Ui::ChangePage(UiPage page) {
+  CancelReset();
   if (editing_) {
     settings_storage.RequestSave();
   }

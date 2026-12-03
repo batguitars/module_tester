@@ -13,7 +13,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-#include <util/delay.h>
+#include <util/atomic.h>
 
 #include "avrlib/boot.h"
 #include "avrlib/gpio.h"
@@ -56,7 +56,19 @@ inline void PollMidiIn() {
   if (midi_io.readable()) {
     uint8_t byte = midi_io.ImmediateRead();
     if (byte == 0xf8) {
-      ++midi_clock_ticks;
+      // Also modified by the DAC interrupt.
+      if (signal_generator.data().clock.midi_mode) {
+        ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+          ++midi_clock_ticks;
+        }
+      }
+    } else if (byte == 0xfa) {
+      // MIDI start: the next clock is on the beat, and sends a pulse.
+      ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+        uint8_t prescaler = signal_generator.clock_prescaler();
+        midi_clock_ticks = prescaler ? prescaler - 1 : 0;
+        signal_generator.RestartMidiClock();
+      }
     } else {
       midi_in_buffer.NonBlockingWrite(byte);
     }
@@ -183,13 +195,7 @@ inline void Init() {
   signal_generator.Init();
   frequency_counter.Init();
   pulse_counter.Init();
-  // Hold the encoder down at power-on to start with the default settings.
-  EncoderClickLine::set_mode(DIGITAL_INPUT);
-  EncoderClickLine::High();
-  _delay_ms(5);
-  if (EncoderClickLine::value()) {
-    settings_storage.Load();
-  }
+  settings_storage.Load();
   ui.Init();
   
   sys_timer.set_prescaler(2);
@@ -223,6 +229,7 @@ int main(void) {
     // Handle UI events
     ui.DoEvents();
     vco_tuner.Tick();
+    signal_generator.TickCalibrationSave();
     settings_storage.Tick();
     
     // Process MIDI events

@@ -203,6 +203,9 @@ extern const prog_uint8_t wav_bandlimited_triangle_5[] PROGMEM;
 #define STR____PERIOD 124  // period
 #define STR_GATE_IN 125  // gate in
 #define STR_CLICK 126  // click
+#define STR_SURE_ 127  // sure?
+#define STR_CHAN_ 128  // chan.
+#define STR_RESET 129  // reset
 #define LUT_AUDIO_MIDI_NOTE 0
 #define LUT_AUDIO_MIDI_NOTE_SIZE 137
 #define LUT_ENVELOPE 1

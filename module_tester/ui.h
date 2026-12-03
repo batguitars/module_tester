@@ -85,6 +85,7 @@ class Ui {
   static void RedrawScreenAudioIn();
   static void RedrawScreenGateIn();
   static void UpdateCalibrationMode();
+  static void CancelReset();
    
   static uint8_t cycle_;
   

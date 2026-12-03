@@ -120,6 +120,9 @@ static const prog_char str_cv_step[] PROGMEM = "cv step";
 static const prog_char str_manual[] PROGMEM = "manual";
 static const prog_char str_gate_in[] PROGMEM = "gate in";
 static const prog_char str_click[] PROGMEM = "click";
+static const prog_char str_sure_[] PROGMEM = "sure?";
+static const prog_char str_chan_[] PROGMEM = "chan.";
+static const prog_char str_reset[] PROGMEM = "reset";
 
 
 PROGMEM const prog_char* const string_table[] = {
@@ -250,6 +253,9 @@ PROGMEM const prog_char* const string_table[] = {
   str_period,
   str_gate_in,
   str_click,
+  str_sure_,
+  str_chan_,
+  str_reset,
 };
 
 const prog_uint16_t lut_audio_midi_note[] PROGMEM = {
