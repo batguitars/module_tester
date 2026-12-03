@@ -63,10 +63,21 @@ class FrequencyCounter {
   
   static void Print(char* buffer, uint8_t width);
 
+  // Enables the detection of unsteady signals.
+  static void set_track_spread(bool track_spread) {
+    track_spread_ = track_spread;
+  }
+  static inline bool track_spread() { return track_spread_; }
+  // Called after UpdateFrequencyMeasurement() when this is enabled. Not
+  // inlined, so that the interrupt has fewer registers to save.
+  static void TrackSpread(uint32_t interval) __attribute__((noinline));
+
   // Discards the current measurement.
   static void Restart();
   // Returns 0 if there has been no complete measurement since Restart().
-  static float Frequency();
+  // steady is set to false when the periods are not all similar: noise, missing
+  // edges, modulation...
+  static float Frequency(bool* steady);
 
  private:
   static FrequencyCounterSettings data_;
@@ -75,6 +86,11 @@ class FrequencyCounter {
   static uint32_t current_interval_;
   static uint16_t num_measurements_;
   static uint16_t current_num_measurements_;
+  static volatile bool track_spread_;
+  // Shortest and longest periods of the measurement.
+  static uint32_t shortest_;
+  static uint32_t longest_;
+  static uint32_t current_spread_;
   
   static int16_t stable_note_;
   static int16_t previous_stable_note_;
