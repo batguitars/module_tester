@@ -141,12 +141,11 @@ void Parameter::Format(
 }
 
 static const prog_Parameter parameters[] PROGMEM = {
-  // 0
+  // Same order as GlobalParameter.
   { SG_PRM_CLOCK_TEMPO,
     UNIT_INTEGER, 10, 240,
     STR_TEMPO },
-    
-  // 1
+
   { SG_PRM_CLOCK_RESOLUTION,
     STR_1_PPQN, CLOCK_RESOLUTION_1_PPQN, CLOCK_RESOLUTION_24_PPQN,
     STR_RESOL_ },
@@ -160,12 +159,10 @@ static const prog_Parameter parameters[] PROGMEM = {
     UNIT_INTEGER, 50, 75,
     STR_SWING },
 
-  // 2
   { SG_PRM_CLOCK_PULSE_DURATION,
     STR_1MS, PULSE_DURATION_1_MS, PULSE_DURATION_50_PERCENT,
     STR_PULSE },
 
-  // 3
   { SG_PRM_CLOCK_MIDI_MODE,
     STR_OFF, 0, 1,
     STR_MIDI },
@@ -179,21 +176,22 @@ static const prog_Parameter parameters[] PROGMEM = {
   { SG_PRM_RESET_CONFIRM,
     STR_CLICK, 0, 1,
     STR_RESET },
-  
-  // 4
+
   { SG_PRM_GATE_PERIOD,
     STR__10MS, PERIOD_10_MS, PERIOD_10_S,
     STR_PERIOD },
-    
-  // 5
+
   { SG_PRM_GATE_PULSE_DURATION,
     STR_1MS, PULSE_DURATION_1_MS, PULSE_DURATION_50_PERCENT,
     STR_PULSE },
-    
-  // 6
+
   { SG_PRM_GATE_SOURCE,
     STR___PERIOD, GATE_SOURCE_PERIOD, GATE_SOURCE_MANUAL,
     STR_SOURCE },
+
+  { SG_PRM_GATE_MIDI_MODE,
+    STR__OFF, GATE_MIDI_MODE_OFF, GATE_MIDI_MODE_TRIGGER,
+    STR_MIDI },
 
   // Euclidean pattern.
   { SG_PRM_GATE_STEPS,
@@ -208,20 +206,15 @@ static const prog_Parameter parameters[] PROGMEM = {
     UNIT_5_PERCENT, 0, 20,
     STR_PROB_ },
 
-  { SG_PRM_GATE_BURST,
-    UNIT_INTEGER, 1, 32,
-    STR_BURST },
-
   // Not a value: clicking on it fires the burst.
   { SG_PRM_GATE_PADDING,
     STR_CLICK, 0, 0,
     STR_FIRE },
 
-  { SG_PRM_GATE_MIDI_MODE,
-    STR__OFF, GATE_MIDI_MODE_OFF, GATE_MIDI_MODE_TRIGGER,
-    STR_MIDI },
-  
-  // 7
+  { SG_PRM_GATE_BURST,
+    UNIT_INTEGER, 1, 32,
+    STR_BURST },
+
   { SG_PRM_CV_MODE,
     STR_TRIANGLE, CV_MODE_TRIANGLE_LFO, CV_MODE_FIXED,
     STR_MODE },
@@ -230,20 +223,23 @@ static const prog_Parameter parameters[] PROGMEM = {
   { SG_PRM_CV_FIXED_LEVEL,
     UNIT_CV_LEVEL, 0, 200,
     STR_LEVEL },
-    
-  // 8
+
   { SG_PRM_CV_PERIOD,
     STR__10MS, PERIOD_10_MS, PERIOD_10_S,
     STR_PERIOD },
 
-  // Random selection of the notes (or of the voltage, for the LFO shapes).
-  { SG_PRM_CV_RANDOM,
-    STR_OFF, 0, 1,
-    STR_RANDOM },
+  { SG_PRM_CV_RANGE,
+    STR_11V, CV_RANGE_PM_1V, CV_RANGE_0_5V,
+    STR_RANGE },
 
-  { SG_PRM_CV_STEP_SOURCE,
-    STR____PERIOD, CV_STEP_SOURCE_PERIOD, CV_STEP_SOURCE_GATE_IN,
-    STR_STEP },
+  // 0 is off, then EnvelopeTime + 1.
+  { SG_PRM_CV_GLIDE,
+    STR______OFF, 0, ENVELOPE_TIME_5_S + 1,
+    STR_GLIDE },
+
+  { SG_PRM_CV_MIDI_MODE,
+    STR___OFF, CV_MIDI_MODE_OFF, CV_MIDI_MODE_MOD_WHEEL,
+    STR_MIDI },
 
   { SG_PRM_CV_ROOT,
     UNIT_NOTE_NAME, 0, 11,
@@ -253,20 +249,14 @@ static const prog_Parameter parameters[] PROGMEM = {
     UNIT_INTEGER, 1, 4,
     STR_OCTAVE },
 
-  // 0 is off, then EnvelopeTime + 1.
-  { SG_PRM_CV_GLIDE,
-    STR______OFF, 0, ENVELOPE_TIME_5_S + 1,
-    STR_GLIDE },
+  // Random selection of the notes (or of the voltage, for the LFO shapes).
+  { SG_PRM_CV_RANDOM,
+    STR_OFF, 0, 1,
+    STR_RANDOM },
 
-  // 8
-  { SG_PRM_CV_RANGE,
-    STR_11V, CV_RANGE_PM_1V, CV_RANGE_0_5V,
-    STR_RANGE },
-
-  // 9
-  { SG_PRM_CV_MIDI_MODE,
-    STR___OFF, CV_MIDI_MODE_OFF, CV_MIDI_MODE_MOD_WHEEL,
-    STR_MIDI },
+  { SG_PRM_CV_STEP_SOURCE,
+    STR____PERIOD, CV_STEP_SOURCE_PERIOD, CV_STEP_SOURCE_GATE_IN,
+    STR_STEP },
 
   // CV calibration: selected calibration point, -5V to +5V in
   // CV_CALIBRATION_STEP_MV steps.
@@ -278,18 +268,27 @@ static const prog_Parameter parameters[] PROGMEM = {
   { SG_PRM_CV_CAL_TRIM,
     UNIT_SIGNED_INTEGER, 1, 255,
     STR_TRIM },
-  
-  // 10
+
   { SG_PRM_AUDIO_MODE,
     STR_SAW, AUDIO_MODE_SAW, AUDIO_MODE_NOISE,
     STR_SHAPE },
 
-  // 11
   { SG_PRM_AUDIO_FREQUENCY,
     UNIT_NOTE_FREQUENCY, 0, 96 + 9, 
     STR_FREQ_ },
 
-  // 12
+  { SG_PRM_AUDIO_LEVEL,
+    UNIT_5_PERCENT, 0, 20,
+    STR_LEVEL },
+
+  { SG_PRM_AUDIO_SWEEP,
+    STR_______OFF, AUDIO_SWEEP_OFF, AUDIO_SWEEP_10_S,
+    STR_SWEEP },
+
+  { SG_PRM_AUDIO_MIDI_MODE,
+    STR____OFF, AUDIO_MIDI_MODE_OFF, AUDIO_MIDI_MODE_ON,
+    STR_MIDI },
+
   { SG_PRM_AUDIO_ENVELOPE_MODE,
     STR__OFF, AUDIO_ENVELOPE_MODE_OFF, AUDIO_ENVELOPE_MODE_AD,
     STR_ENVEL_ },
@@ -303,35 +302,18 @@ static const prog_Parameter parameters[] PROGMEM = {
     STR__1MS, ENVELOPE_TIME_1_MS, ENVELOPE_TIME_5_S,
     STR_DECAY },
 
-  { SG_PRM_AUDIO_SWEEP,
-    STR_______OFF, AUDIO_SWEEP_OFF, AUDIO_SWEEP_10_S,
-    STR_SWEEP },
-
-  { SG_PRM_AUDIO_LEVEL,
-    UNIT_5_PERCENT, 0, 20,
-    STR_LEVEL },
-    
-  // 13
-  { SG_PRM_AUDIO_MIDI_MODE,
-    STR____OFF, AUDIO_MIDI_MODE_OFF, AUDIO_MIDI_MODE_ON,
-    STR_MIDI },
-
-  // 14
   { FC_PARAMETER_UNIT | DOMAIN_FREQUENCY_COUNTER,
     0, FREQUENCY_COUNTER_UNIT_HZ, FREQUENCY_COUNTER_UNIT_INTERVAL,
     0 },
-    
-  // 15
+
   { PC_PARAMETER_UNIT | DOMAIN_PULSE_COUNTER,
     0, PULSE_COUNTER_UNIT_SECONDS, PULSE_COUNTER_UNIT_BPM_24,
     0 },
 
-  // 16
   { PC_PARAMETER_DURATION_UNIT | DOMAIN_PULSE_COUNTER,
     0, PULSE_COUNTER_DURATION_UNIT_SECONDS,
     PULSE_COUNTER_DURATION_UNIT_DUTY_CYCLE,
     0 }
-    
 };
 
 /* static */

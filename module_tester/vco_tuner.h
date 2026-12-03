@@ -30,14 +30,12 @@ static const uint8_t kNumTuningPoints = 9;
 
 enum VcoTunerLine {
   VCO_TUNER_LINE_TUNE,
-  VCO_TUNER_LINE_SCALE,
-  VCO_TUNER_LINE_WORST,
   VCO_TUNER_LINE_ADJUST,
+  VCO_TUNER_LINE_WORST,
   VCO_TUNER_LINE_ENDS,
   VCO_TUNER_LINE_MOVED,
   VCO_TUNER_LINE_DRIFT,
-  VCO_TUNER_LINE_NOW,
-  VCO_TUNER_LINE_SPAN,
+  VCO_TUNER_LINE_DRIFT_PITCH,
   VCO_TUNER_LINE_POINTS,
   VCO_TUNER_NUM_LINES = VCO_TUNER_LINE_POINTS + kNumTuningPoints
 };
@@ -66,6 +64,8 @@ class VcoTuner {
   static void OnClick(uint8_t line);
   static void Stop();
   static void Tick();
+
+  static inline VcoTunerMode mode() { return mode_; }
 
   static void Print(uint8_t line, char* buffer, uint8_t width);
 

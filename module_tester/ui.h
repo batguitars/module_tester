@@ -49,12 +49,47 @@ enum UiPage {
 
 static const uint8_t kNumPages = 6;
 
-struct PageInfo {
-  uint8_t num_parameters;
-  uint8_t first_parameter;
+// Each press on the button of the current page selects its next sub-page.
+enum UiSubPage {
+  UI_SUB_PAGE_CLOCK,
+  UI_SUB_PAGE_SETUP,
+
+  UI_SUB_PAGE_GATE,
+  UI_SUB_PAGE_PATTERN,
+  UI_SUB_PAGE_BURST,
+
+  UI_SUB_PAGE_CV,
+  UI_SUB_PAGE_NOTES,
+  UI_SUB_PAGE_CALIBRATE,
+
+  UI_SUB_PAGE_AUDIO,
+  UI_SUB_PAGE_ENVELOPE,
+
+  UI_SUB_PAGE_FREQUENCY,
+  UI_SUB_PAGE_TUNER,
+  UI_SUB_PAGE_POINTS,
+  UI_SUB_PAGE_DRIFT,
+
+  UI_SUB_PAGE_PULSE,
+  UI_SUB_PAGE_CLOCK_IN,
+  UI_SUB_PAGE_DELAY,
+  UI_SUB_PAGE_CABLE_TEST,
+  UI_SUB_PAGE_MIDI_IN,
+
+  UI_SUB_PAGE_LAST
 };
 
-typedef PageInfo PROGMEM prog_PageInfo;
+static const uint8_t kTitleSize = 11;
+
+struct SubPageInfo {
+  uint8_t page;
+  uint8_t num_lines;
+  // Parameter of the first line, if any.
+  uint8_t first_parameter;
+  char title[kTitleSize + 1];
+};
+
+typedef SubPageInfo PROGMEM prog_SubPageInfo;
 
 struct Parameter;
 
@@ -71,7 +106,7 @@ class Ui {
   static void OnClick();
   static void OnIncrement(int8_t increment);
 
-  static void ChangePage(UiPage page);
+  static void OnPageButton(UiPage page);
   static void RedrawScreen();
   
   static uint8_t has_events() {
@@ -85,12 +120,14 @@ class Ui {
   }
   
  private:
-  static void RedrawScreenOutput();
-  static void RedrawScreenAudioIn();
-  static void RedrawScreenGateIn();
+  static void ChangeSubPage(uint8_t sub_page);
+  static void EndEditing();
+  static void PrintLine(uint8_t control_id, char* line_buffer);
+  static void RedrawTitle();
+  static void RedrawLine(uint8_t line);
   static void UpdateCalibrationMode();
   // Calibration guide: goes through all the calibration points.
-  static bool OnCalibrationGuideLine();
+  static bool IsCalibrationGuideLine(uint8_t control_id);
   static void StartCalibrationGuide();
   static void NextCalibrationPoint();
   static void StopCalibrationGuide();
@@ -106,14 +143,19 @@ class Ui {
   static bool editing_;
   // Number of the current point, or 0 when the guide is not used.
   static uint8_t guide_step_;
-  // Used to return to the same line of each page.
-  static int8_t page_active_control_[kNumPages];
-  static int8_t page_scrolling_[kNumPages];
+  static uint8_t sub_page_;
+  // Used to return to the same sub-page of each page, and to the same line.
+  static uint8_t page_sub_page_[kNumPages];
+  static int8_t sub_page_active_control_[UI_SUB_PAGE_LAST];
+  static int8_t sub_page_scrolling_[UI_SUB_PAGE_LAST];
+  // The title is shown for a short time.
+  static bool title_visible_;
+  static uint32_t title_time_;
   static bool gate_;
   
   static int8_t scrolling_;
   static int8_t active_control_;
-  static PageInfo page_info_;
+  static SubPageInfo page_info_;
   static UiPage page_;
   static Encoder encoder_;
   static Switches switches_;
