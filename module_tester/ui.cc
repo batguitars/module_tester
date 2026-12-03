@@ -25,6 +25,7 @@
 #include <avr/pgmspace.h>
 
 #include "avrlib/string.h"
+#include "avrlib/time.h"
 
 #include "module_tester/cable_tester.h"
 #include "module_tester/display.h"
@@ -85,6 +86,8 @@ const prog_PageInfo page_registry[] PROGMEM = {
 uint8_t Ui::cycle_;
 bool Ui::editing_;
 uint8_t Ui::guide_step_;
+int8_t Ui::page_active_control_[kNumPages];
+int8_t Ui::page_scrolling_[kNumPages];
 bool Ui::gate_;
 UiPage Ui::page_;
 PageInfo Ui::page_info_;
@@ -106,6 +109,7 @@ void Ui::Init() {
   leds_.Init();
   lcd.Init();
   display.Init();
+  page_ = UI_PAGE_GATE_IN;  // Any other page.
   ChangePage(UI_PAGE_CLOCK_OUT);
   display.Clear();
   lcd.SetCustomCharMapRes(&chr_special_characters[0], 7, 1);
@@ -228,6 +232,41 @@ void Ui::OnClick() {
   }
 }
 
+// Shorter ranges are quick enough to go through.
+static const uint8_t kMinAcceleratedRange = 41;
+// Between two steps of the encoder, in ms.
+static const uint8_t kFastInterval = 50;
+static const uint8_t kVeryFastInterval = 25;
+
+/* static */
+int8_t Ui::Accelerate(int8_t increment, const Parameter& parameter) {
+  static uint32_t previous_time = 0;
+  static uint16_t previous_interval = 0xffff;
+  static int8_t previous_increment = 0;
+
+  uint32_t now = milliseconds();
+  uint32_t elapsed = now - previous_time;
+  uint16_t interval = elapsed > 1000 ? 1000 : elapsed;
+  if (increment != previous_increment) {
+    // Never when the direction changes.
+    interval = 1000;
+  }
+  // Two short intervals are needed.
+  uint16_t slowest = interval > previous_interval ?
+      interval : previous_interval;
+  previous_time = now;
+  previous_interval = interval;
+  previous_increment = increment;
+  if (static_cast<uint8_t>(parameter.max_value - parameter.min_value) <
+      kMinAcceleratedRange) {
+    return increment;
+  }
+  if (slowest < kVeryFastInterval) {
+    return increment * 8;
+  }
+  return slowest < kFastInterval ? increment * 3 : increment;
+}
+
 /* static */
 void Ui::OnIncrement(int8_t increment) {
   CancelReset();
@@ -253,7 +292,10 @@ void Ui::OnIncrement(int8_t increment) {
   } else {
     const Parameter& p = parameter_manager.parameter(
         page_info_.first_parameter + active_control_);
-    parameter_manager.Increment(p, increment);
+    uint8_t index = page_info_.first_parameter + active_control_;
+    // The calibration needs precision.
+    parameter_manager.Increment(
+        p, index == PRM_CV_CAL_TRIM ? increment : Accelerate(increment, p));
     if (page_info_.first_parameter + active_control_ == PRM_MIDI_CHANNEL) {
       // The note offs of the previous channel would be ignored.
       signal_generator.AllNotesOff();
@@ -312,18 +354,26 @@ void Ui::RedrawScreenOutput() {
 }
 
 /* static */
+void Ui::PrintCursor(uint8_t control_id, char* line_buffer) {
+  if (control_id == active_control_) {
+    // Between the name and the value when editing, if there is room.
+    line_buffer[editing_ && line_buffer[5] == ' ' ? 5 : 0] = '>';
+  }
+}
+
+/* static */
 void Ui::RedrawScreenAudioIn() {
   char line_buffer[kLcdWidth + 1];
   for (uint8_t i = 0; i < kLcdHeight; ++i) {
     uint8_t control_id = i + scrolling_;
     memset(line_buffer, ' ', sizeof(line_buffer));
     line_buffer[kLcdWidth] = '\0';
-    line_buffer[0] = (active_control_ == control_id && !editing_) ? '>' : ' ';
     if (control_id == 0) {
       frequency_counter.Print(line_buffer + 1, kLcdWidth - 1);
     } else {
       vco_tuner.Print(control_id - 1, line_buffer + 1, kLcdWidth - 1);
     }
+    PrintCursor(control_id, line_buffer);
     display.Print(i, line_buffer);
   }
 }
@@ -335,7 +385,6 @@ void Ui::RedrawScreenGateIn() {
     uint8_t control_id = i + scrolling_;
     memset(line_buffer, ' ', sizeof(line_buffer));
     line_buffer[kLcdWidth] = '\0';
-    line_buffer[0] = (active_control_ == control_id && !editing_) ? '>' : ' ';
     if (control_id == 0) {
       pulse_counter.PrintPeriod(line_buffer + 1, kLcdWidth - 1);
     } else if (control_id == 1) {
@@ -355,6 +404,7 @@ void Ui::RedrawScreenGateIn() {
       midi_monitor.Print(
           control_id - kMidiMonitorFirstLine, line_buffer + 1, kLcdWidth - 1);
     }
+    PrintCursor(control_id, line_buffer);
     display.Print(i, line_buffer);
   }
 }
@@ -362,6 +412,17 @@ void Ui::RedrawScreenGateIn() {
 /* static */
 void Ui::ChangePage(UiPage page) {
   CancelReset();
+  if (page == page_) {
+    // The button of the current page only ends what is being edited.
+    if (editing_) {
+      editing_ = false;
+      settings_storage.RequestSave();
+    }
+    StopCalibrationGuide();
+    return;
+  }
+  page_active_control_[page_] = active_control_;
+  page_scrolling_[page_] = scrolling_;
   if (editing_) {
     settings_storage.RequestSave();
   }
@@ -372,8 +433,8 @@ void Ui::ChangePage(UiPage page) {
   pulse_counter.RestartLatencyStatistics();
   page_ = page;
   memcpy_P(&page_info_, &page_registry[page], sizeof(PageInfo));
-  scrolling_ = 0;
-  active_control_ = 0;
+  scrolling_ = page_scrolling_[page];
+  active_control_ = page_active_control_[page];
   editing_ = false;
 }
 
@@ -412,7 +473,8 @@ void Ui::Poll() {
   if ((cycle_ & 0x3) == 0) {
     switches_.Read();
     for (uint8_t i = 0; i < 6; ++i) {
-      if (switches_.raised(i)) {
+      // As soon as it is pressed.
+      if (switches_.lowered(i)) {
         queue_.AddEvent(CONTROL_SWITCH, 5 - i, 1);
       }
     }
