@@ -65,7 +65,7 @@ uint8_t SignalGenerator::calibration_write_index_ = 0xff;
 bool SignalGenerator::tuning_enabled_;
 
 /* static */
-uint8_t SignalGenerator::tuning_volts_;
+uint8_t SignalGenerator::tuning_half_volts_;
 
 /* static */
 uint16_t SignalGenerator::cv_stepped_;
@@ -570,7 +570,7 @@ void SignalGenerator::RenderCv() {
     return;
   } else if (tuning_enabled_) {
     for (uint8_t i = 0; i < kCvBlockSize; ++i) {
-      cv_levels_[i] = tuning_volts_ * kCvLevelsPerVolt;
+      cv_levels_[i] = tuning_half_volts_ * (kCvLevelsPerVolt / 2);
     }
     CalibrateCv();
     return;
