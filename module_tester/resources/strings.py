@@ -76,6 +76,10 @@ min.pent
 c1 note
 c3 note
 fixed
+harm.min
+dorian
+blues
+whole
 
  off
 gate

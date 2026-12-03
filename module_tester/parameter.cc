@@ -223,7 +223,7 @@ static const prog_Parameter parameters[] PROGMEM = {
     STR_BURST },
 
   { SG_PRM_CV_MODE,
-    STR_TRIANGLE, CV_MODE_TRIANGLE_LFO, CV_MODE_FIXED,
+    STR_TRIANGLE, CV_MODE_TRIANGLE_LFO, CV_MODE_WHOLE_TONE_SCALE_ARP,
     STR_MODE },
 
   // Voltage output in "fixed" mode, -5V to +5V in 50mV steps.
@@ -379,8 +379,7 @@ bool ParameterManager::IsUsed(uint8_t index) {
       s.gate_source == GATE_SOURCE_CV_STEP;
   bool cv_internal = !s.cv.midi_mode;
   bool cv_lfo = cv_internal && s.cv.mode <= CV_MODE_SINE_LFO;
-  bool cv_notes = cv_internal && s.cv.mode >= CV_MODE_1_OCTAVE_ARP &&
-      s.cv.mode <= CV_MODE_MINOR_PENTATONIC_ARP;
+  bool cv_notes = cv_internal && IsCvScale(s.cv.mode);
   // The gate can follow the steps even if the voltage is constant.
   bool cv_steps = cv_lfo || cv_notes || (cv_internal && gate_cv_step);
   bool audio_pitch = s.audio.mode != AUDIO_MODE_NOISE;

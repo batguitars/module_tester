@@ -524,6 +524,10 @@ const prog_uint8_t major_scale[] PROGMEM = { 0, 2, 4, 5, 7, 9, 11 };
 const prog_uint8_t minor_scale[] PROGMEM = { 0, 2, 3, 5, 7, 8, 10 };
 const prog_uint8_t major_pentatonic[] PROGMEM = { 0, 2, 4, 7, 9 };
 const prog_uint8_t minor_pentatonic[] PROGMEM = { 0, 3, 5, 7, 10 };
+const prog_uint8_t harmonic_minor_scale[] PROGMEM = { 0, 2, 3, 5, 7, 8, 11 };
+const prog_uint8_t dorian_scale[] PROGMEM = { 0, 2, 3, 5, 7, 9, 10 };
+const prog_uint8_t blues_scale[] PROGMEM = { 0, 3, 5, 6, 7, 10 };
+const prog_uint8_t whole_tone_scale[] PROGMEM = { 0, 2, 4, 6, 8, 10 };
 
 // 32768 * (1 - exp(-3 / (time * CV block rate))), so that the glide is 95%
 // complete after the given time.
@@ -561,10 +565,15 @@ uint8_t SignalGenerator::NumCvSteps() {
       return 12 * data_.cv_octaves + 1;
     case CV_MODE_MAJOR_SCALE_ARP:
     case CV_MODE_MINOR_SCALE_ARP:
+    case CV_MODE_HARMONIC_MINOR_SCALE_ARP:
+    case CV_MODE_DORIAN_SCALE_ARP:
       return 7 * data_.cv_octaves + 1;
     case CV_MODE_MAJOR_PENTATONIC_ARP:
     case CV_MODE_MINOR_PENTATONIC_ARP:
       return 5 * data_.cv_octaves + 1;
+    case CV_MODE_BLUES_SCALE_ARP:
+    case CV_MODE_WHOLE_TONE_SCALE_ARP:
+      return 6 * data_.cv_octaves + 1;
     default:
       return 1;
   }
@@ -596,6 +605,20 @@ int16_t SignalGenerator::ScaleLevel(uint8_t step) {
     case CV_MODE_MINOR_PENTATONIC_ARP:
       scale = minor_pentatonic;
       size = 5;
+      break;
+    case CV_MODE_HARMONIC_MINOR_SCALE_ARP:
+      scale = harmonic_minor_scale;
+      break;
+    case CV_MODE_DORIAN_SCALE_ARP:
+      scale = dorian_scale;
+      break;
+    case CV_MODE_BLUES_SCALE_ARP:
+      scale = blues_scale;
+      size = 6;
+      break;
+    case CV_MODE_WHOLE_TONE_SCALE_ARP:
+      scale = whole_tone_scale;
+      size = 6;
       break;
     default:
       semitone += step;
@@ -669,8 +692,7 @@ void SignalGenerator::RenderCv() {
   } else {
     uint8_t mode = data_.cv.mode;
     bool is_lfo = mode <= CV_MODE_SINE_LFO;
-    bool is_scale = mode >= CV_MODE_1_OCTAVE_ARP &&
-        mode <= CV_MODE_MINOR_PENTATONIC_ARP;
+    bool is_scale = IsCvScale(mode);
     uint8_t num_steps = NumCvSteps();
     bool external = data_.cv_step_source == CV_STEP_SOURCE_GATE_IN;
     bool trigger = false;

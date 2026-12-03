@@ -75,6 +75,10 @@ static const prog_char str_min_pent[] PROGMEM = "min.pent";
 static const prog_char str_c1_note[] PROGMEM = "c1 note";
 static const prog_char str_c3_note[] PROGMEM = "c3 note";
 static const prog_char str_fixed[] PROGMEM = "fixed";
+static const prog_char str_harm_min[] PROGMEM = "harm.min";
+static const prog_char str_dorian[] PROGMEM = "dorian";
+static const prog_char str_blues[] PROGMEM = "blues";
+static const prog_char str_whole[] PROGMEM = "whole";
 static const prog_char str_trigger[] PROGMEM = "trigger";
 static const prog_char str_att_dec[] PROGMEM = "att/dec";
 static const prog_char str_velocity[] PROGMEM = "velocity";
@@ -177,6 +181,10 @@ PROGMEM const prog_char* const string_table[] = {
   str_c1_note,
   str_c3_note,
   str_fixed,
+  str_harm_min,
+  str_dorian,
+  str_blues,
+  str_whole,
   str_off,
   str_gate,
   str_trigger,
