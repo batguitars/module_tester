@@ -2,7 +2,9 @@
 
 The six buttons select a page. Turn the encoder to move between lines, click to
 edit a value, and click again when done. Settings are saved when you finish
-editing. On some lines a click starts or stops something instead (marked
+editing. Turn the encoder faster to change `tempo`, `level` and `freq.` in larger
+steps. The button of the current page ends editing. Each page opens at the line where
+you left it. On some lines a click starts or stops something instead (marked
 **click** below).
 
 Outputs: clock, gate, CV (-5V to +5V) and audio. Inputs: gate, audio and MIDI.

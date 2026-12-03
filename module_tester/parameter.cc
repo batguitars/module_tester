@@ -36,9 +36,13 @@ uint8_t Parameter::Increment(
   int16_t value = current_value;
   uint8_t new_value = current_value;
   value += increment;
-  if (value >= min_value && value <= max_value) {
-    new_value = static_cast<uint8_t>(value);
+  // Larger increments stop at the limits.
+  if (value < min_value) {
+    value = min_value;
+  } else if (value > max_value) {
+    value = max_value;
   }
+  new_value = static_cast<uint8_t>(value);
   return new_value;
 }
 

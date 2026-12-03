@@ -47,12 +47,16 @@ enum UiPage {
   UI_PAGE_GATE_IN
 };
 
+static const uint8_t kNumPages = 6;
+
 struct PageInfo {
   uint8_t num_parameters;
   uint8_t first_parameter;
 };
 
 typedef PageInfo PROGMEM prog_PageInfo;
+
+struct Parameter;
 
 class Ui {
  public:
@@ -91,6 +95,10 @@ class Ui {
   static void NextCalibrationPoint();
   static void StopCalibrationGuide();
   static void RedrawCalibrationGuide();
+  // Number of steps for an encoder event: more than 1 when it is turned fast.
+  static int8_t Accelerate(int8_t increment, const Parameter& parameter);
+  // Marks the line as selected or edited.
+  static void PrintCursor(uint8_t control_id, char* line_buffer);
   static void CancelReset();
    
   static uint8_t cycle_;
@@ -98,6 +106,9 @@ class Ui {
   static bool editing_;
   // Number of the current point, or 0 when the guide is not used.
   static uint8_t guide_step_;
+  // Used to return to the same line of each page.
+  static int8_t page_active_control_[kNumPages];
+  static int8_t page_scrolling_[kNumPages];
   static bool gate_;
   
   static int8_t scrolling_;
