@@ -80,6 +80,13 @@ enum UiSubPage {
   UI_SUB_PAGE_LAST
 };
 
+// What a click on a line does.
+enum LineType {
+  LINE_TYPE_EDIT,
+  LINE_TYPE_ACTION,
+  LINE_TYPE_READ_ONLY
+};
+
 // Lines of the presets sub-page.
 enum PresetsLine {
   PRESETS_LINE_SLOT,
@@ -154,8 +161,10 @@ class Ui {
   static void RedrawCalibrationGuide();
   // Number of steps for an encoder event: more than 1 when it is turned fast.
   static int8_t Accelerate(int8_t increment, const Parameter& parameter);
-  // Marks the line as selected or edited.
+  static LineType GetLineType(uint8_t control_id);
+  // Marks the line as selected or edited, or shows that there are more lines.
   static void PrintCursor(uint8_t control_id, char* line_buffer);
+  static void ShowMessage(const prog_char* message);
   static void CancelReset();
    
   static uint8_t cycle_;
@@ -170,7 +179,8 @@ class Ui {
   static uint8_t page_sub_page_[kNumPages];
   static int8_t sub_page_active_control_[UI_SUB_PAGE_LAST];
   static int8_t sub_page_scrolling_[UI_SUB_PAGE_LAST];
-  // The title is shown for a short time.
+  // The title, or a message, is shown for a short time.
+  static const prog_char* message_;
   static bool title_visible_;
   static uint32_t title_time_;
   static bool gate_;
