@@ -1,15 +1,29 @@
 # Module tester manual
 
-The six buttons select a page. Turn the encoder to move between lines, click to
-edit a value, and click again when done. Settings are saved when you finish
-editing. Turn the encoder faster to change `tempo`, `level` and `freq.` in larger
-steps. The button of the current page ends editing. Each page opens at the line where
-you left it. On some lines a click starts or stops something instead (marked
-**click** below).
+The six buttons select a page. Press the button of the current page again for its
+next sub-page; after the last one, it goes back to the first. The title, for example
+`TUNER 2/4`, is shown for a short time.
+
+Turn the encoder to move between lines, click to edit a value, and click again when
+done. Settings are saved when you finish editing. Turn the encoder faster to change
+`tempo`, the CV `level` and `freq.` in larger steps. While editing, the button of the
+current page ends editing instead. On some lines a click starts or stops something
+(marked **click** below). Each page opens at the sub-page and line where you left it.
+
+| Button | Sub-pages |
+|---|---|
+| Clock out | CLOCK, SETUP |
+| Gate out | GATE, PATTERN, BURST |
+| CV out | CV, NOTES, CALIBRATE |
+| Audio out | AUDIO, ENVELOPE |
+| Audio in | FREQUENCY, TUNER, POINTS, DRIFT |
+| Gate in | PULSE, CLOCK IN, DELAY, CABLE TEST, MIDI IN |
 
 Outputs: clock, gate, CV (-5V to +5V) and audio. Inputs: gate, audio and MIDI.
 
 ## Clock output
+
+### CLOCK
 
 | Line | Function |
 |---|---|
@@ -18,40 +32,67 @@ Outputs: clock, gate, CV (-5V to +5V) and audio. Inputs: gate, audio and MIDI.
 | `divide` | Keep one pulse out of 1 to 64 |
 | `swing` | Share of each pair of pulses taken by the first one: 50% (none) to 75% |
 | `pulse` | Pulse length, in ms or in % of the period |
+
+### SETUP
+
+| Line | Function |
+|---|---|
 | `midi` | `on`: follow the MIDI clock |
 | `chan.` | MIDI channel used by all the MIDI functions, or `all` |
 | `reset` | **Click** twice to restore the default settings. The CV calibration is kept |
 
 ## Gate output
 
+### GATE
+
 | Line | Function |
 |---|---|
 | `period` | 10ms to 10s |
 | `pulse` | Pulse length |
 | `source` | `period`, `cv step` (each step of the CV), or `manual` |
-| `steps`, `fills` | Euclidean pattern: number of steps, and of steps with a gate |
-| `prob.` | Probability of each gate |
-| `burst` | Number of pulses sent by `fire` |
-| `fire` | **Click** to send a burst |
 | `midi` | `gate` or `trigger` from MIDI notes |
 
+### PATTERN
+
+| Line | Function |
+|---|---|
+| `steps`, `fills` | Euclidean pattern: number of steps, and of steps with a gate |
+| `prob.` | Probability of each gate |
+
+### BURST
+
+| Line | Function |
+|---|---|
+| `fire` | **Click** to send a burst |
+| `burst` | Number of pulses sent by `fire` |
+
 ## CV output
+
+### CV
 
 | Line | Function |
 |---|---|
 | `mode` | LFO shapes, arpeggios and scales, `c1 note`, `c3 note`, or `fixed` voltage |
 | `level` | Voltage in `fixed` mode, in 50mV steps |
 | `period` | Duration of the cycle |
+| `range` | ±1, ±2, ±5V, or 0 to +1, +2, +5V |
+| `glide` | Glide time |
+| `midi` | Note, velocity, pitch bend or modulation wheel to CV |
+
+### NOTES
+
+| Line | Function |
+|---|---|
+| `root`, `octave` | First note and number of octaves of the scales |
 | `random` | Random notes, or random voltages for the LFO shapes |
 | `step` | Move on each `period`, or on each `gate in` pulse |
-| `root`, `octave` | First note and number of octaves of the scales |
-| `glide` | Glide time |
-| `range` | ±1, ±2, ±5V, or 0 to +1, +2, +5V |
-| `midi` | Note, velocity, pitch bend or modulation wheel to CV |
-| `cal pt`, `trim` | Calibration of a single point (see below) |
-| `guide` | **Click** to start the calibration guide; shows the number of points with a trim of 0 |
 
-### Calibrating the CV output
+### CALIBRATE
+
+| Line | Function |
+|---|---|
+| `guide` | **Click** to start the calibration guide; shows the number of points with a trim of 0 |
+| `cal pt`, `trim` | Calibration of a single point |
 
 The calibration has 41 points, every 0.25V from -5V to +5V. Measure the CV output
 with a good voltmeter.
@@ -62,28 +103,39 @@ with a good voltmeter.
 3. Turn the encoder until the voltmeter is as close as possible. One step is
    about 3mV. `unset?` is shown when the trim is 0; this can also be right.
 4. Click to go to the next point. Each trim is saved in the EEPROM.
-5. After the last point, the guide ends. To stop earlier, select a page with a
+5. After the last point, the guide ends. To stop earlier, press any page
    button. The guide then starts again from the current point.
 
 ## Audio output
+
+### AUDIO
 
 | Line | Function |
 |---|---|
 | `shape` | Saw, square, triangle, sine or noise |
 | `freq.` | Note or frequency |
-| `envel.` | `off`, `gate`, `trigger`, or `att/dec` with the `attack` and `decay` times |
-| `sweep` | Frequency sweep, 1 to 10s |
 | `level` | Output level |
+| `sweep` | Frequency sweep, 1 to 10s |
 | `midi` | MIDI control of the note and gate |
+
+### ENVELOPE
+
+| Line | Function |
+|---|---|
+| `envel.` | `off`, `gate`, `trigger`, or `att/dec` with the times below |
+| `attack`, `decay` | Times |
 
 ## Audio input
 
+### FREQUENCY
+
 The first line shows the frequency, the note, or the interval between notes: click
-on it and turn to choose. `too high` means that the signal is above 15kHz (11kHz
+on it and turn to choose. The second line shows the note (or the frequency, if the note
+is already on the first line). `too high` means that the signal is above 14kHz (10kHz
 when the audio output is noise). It is then ignored, so that it does not disturb the
 outputs.
 
-### VCO tuner
+### TUNER and POINTS
 
 Connect CV out to the 1V/octave input of the VCO, and the VCO to audio in. **Click**
 on `tune`. The tuner measures 9 notes from 0V to 4V, again and again (about 5s each
@@ -93,15 +145,16 @@ about 2 cents.
 
 | Line | Function |
 |---|---|
-| `tune` | Voltage being measured |
-| `scale` | Tracking error, in cents per volt (best-fit line) |
+| `tune` | Voltage being measured, and tracking error in cents per volt (best-fit line) |
+| 2nd | What to do, see below, and the largest error, for example `w-25ct` |
 | `worst` | Largest error, and its voltage |
-| `adjust` | What to do, see below |
 | `ends` | Errors at 0V and 4V |
 | `moved` | Change of the 2V note during the pass. Up to 20 cents is taken as drift, and removed |
-| `0.0V` to `4.0V` | Error of each note; pitch in Hz for 2V |
 
-| `adjust` | Meaning |
+The POINTS sub-page shows the error of each note, and the pitch in Hz for 2V. Tuning
+continues there, and stops on any other sub-page.
+
+| 2nd line | Meaning |
 |---|---|
 | `scale ok` | Within 1 cent per volt |
 | `scale up`, `scale dn` | The VCO needs more, or less, change per volt |
@@ -114,57 +167,60 @@ about 2 cents.
 Notes marked `unstable`, `too high` or `----` are left out of the results. Slow
 vibrato is not always detected.
 
-### Drift
+### DRIFT
 
-**Click** on `drift`. The CV is held at 2V. `drift` shows the elapsed time, `now` the
-change of pitch, and `span` the total range. The tuner and drift stop when another
-page is selected.
+**Click** on `drift`. The CV is held at 2V. The first line shows the elapsed time, and
+the second one the change of pitch and the total range (`span`), in cents. It stops on
+any other sub-page.
 
 ## Gate input
+
+### PULSE
 
 | Line | Function |
 |---|---|
 | 1st | Period, frequency, or BPM with 1, 4, 8 or 24 pulses per beat (after `@`) |
 | 2nd | Pulse duration, or duty cycle |
 
-### Trigger delay
+### CLOCK IN
 
-Connect gate out to the module, and the gate output of the module to gate in. This
-measures the delay of the answer to each gate output pulse, since this page was
-selected. **Click** on any of these lines to start again. The gate period must be
-longer than the delay.
-
-| Line | Function |
-|---|---|
-| `lat.` | Last delay; `----` if there was no answer within 1.7s |
-| `lavg`, `lmin`, `lmax` | Average, shortest and longest delays (resolution: 0.03ms) |
-| `miss` | Pulses without an answer / all the pulses. Stops counting after 40000 answers or 50000 misses |
-
-### Clock analysis
-
-All the pulses since this page was selected. **Click** on any of these lines to
+All the pulses since the gate input page was selected. **Click** on any of these lines to
 start again, for example after moving a cable.
 
 | Line | Function |
 |---|---|
-| `avg.` | Average period, or average tempo when the first line shows BPM |
+| `avg.` | Average period, or average tempo when PULSE shows BPM |
 | `min.`, `max.` | Shortest and longest periods |
 | `jit.` | Difference between them. 0.03ms or so is the resolution of the input. With swing, this is not jitter |
 
-### Cable and self test
+### DELAY
+
+Connect gate out to the module, and the gate output of the module to gate in. This
+measures the delay of the answer to each gate output pulse, since the gate input page
+was selected. **Click** on any of these lines to start again. The gate period must be
+longer than the delay.
+
+| Line | Function |
+|---|---|
+| `last` | Last delay; `----` if there was no answer within 1.7s |
+| `avg.`, `min.`, `max.` | Average, shortest and longest delays (resolution: 0.03ms) |
+| `miss` | Pulses without an answer / all the pulses. Stops counting after 40000 answers or 50000 misses |
+
+### CABLE TEST
 
 **Click** on `test`. Each output sends a different signal (the CV output is ±5V), and
 the tester shows which one is connected to each input. Disconnect sensitive modules.
 
 | Line | Function |
 |---|---|
-| `gate`, `aud.` | Signal on this input, then all the signals found so far: Clock, Gate, V (CV), Audio |
-| `drops` | Interruptions of the gate (`g`) and audio (`a`) inputs, up to 99 |
+| `test` | Interruptions of the gate (`g`) and audio (`a`) inputs, up to 99 |
+| 2nd | Signal on the gate input (`G`) and on the audio input (`A`) |
+| `gate found`, `aud. found` | All the signals found so far: Clock, Gate, V (CV), Audio |
 
-Only the presence of the signals is tested, not their levels. The test stops when
-another page is selected.
+Only the presence of the signals is tested, not their levels. The test stops on
+any other sub-page.
 
-### MIDI monitor
+### MIDI IN
 
 | Line | Function |
 |---|---|

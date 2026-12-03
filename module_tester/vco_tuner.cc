@@ -362,19 +362,17 @@ void VcoTuner::Print(uint8_t line, char* buffer, uint8_t width) {
   bool drifting = drift_reference_ != kNoPitch;
   switch (line) {
     case VCO_TUNER_LINE_TUNE:
+      // Note being measured, and tracking error in cents per volt.
+      name_size = 9;
       if (mode_ == VCO_TUNER_TUNE) {
-        sprintf_P(buffer, PSTR("tune%d.%dV"), point_ >> 1, point_ & 1 ? 5 : 0);
+        sprintf_P(buffer, PSTR("tune %d.%dV"), point_ >> 1, point_ & 1 ? 5 : 0);
       } else {
-        strcpy_P(buffer, PSTR("tuneoff"));
+        strcpy_P(buffer, PSTR("tune off "));
       }
-      break;
-
-    case VCO_TUNER_LINE_SCALE:
-      name_size = 5;
       if (analyzed_) {
-        sprintf_P(buffer, PSTR("scale%+.1fct/V"), Clip(scale_error_));
+        sprintf_P(buffer + name_size, PSTR("%+.1f"), Clip(scale_error_));
       } else {
-        strcpy_P(buffer, PSTR("scale----"));
+        strcpy_P(buffer + name_size, PSTR("----"));
       }
       break;
 
@@ -390,24 +388,33 @@ void VcoTuner::Print(uint8_t line, char* buffer, uint8_t width) {
       break;
 
     case VCO_TUNER_LINE_ADJUST:
-      name_size = 6;
+      // What to do, and largest error.
       if (!analyzed_) {
         strcpy_P(buffer,
-            reference_status_ == VCO_TUNER_NO_SIGNAL ? PSTR("adjustno signal") :
-            (reference_status_ == VCO_TUNER_UNSTABLE ? PSTR("adjustunstable") :
-             (reference_status_ == VCO_TUNER_TOO_HIGH ?
-              PSTR("adjusttoo high") : PSTR("adjust----"))));
-      } else if (scale_error_ < kNoCvScaleError) {
-        strcpy_P(buffer, PSTR("adjustno CV?"));
+            reference_status_ == VCO_TUNER_NO_SIGNAL ? PSTR("no signal") :
+            (reference_status_ == VCO_TUNER_UNSTABLE ? PSTR("unstable") :
+             (reference_status_ == VCO_TUNER_TOO_HIGH ? PSTR("too high") :
+              PSTR("----"))));
+        return;
+      }
+      if (scale_error_ < kNoCvScaleError) {
+        strcpy_P(buffer, PSTR("no CV?  "));
       } else if (fabs(moved_) > kMaxMoved) {
-        strcpy_P(buffer, PSTR("adjustmoving"));
+        strcpy_P(buffer, PSTR("moving  "));
       } else if (scale_error_ > kScaleTolerance) {
         // Too many cents per volt.
-        strcpy_P(buffer, PSTR("adjustscale dn"));
+        strcpy_P(buffer, PSTR("scale dn"));
       } else if (scale_error_ < -kScaleTolerance) {
-        strcpy_P(buffer, PSTR("adjustscale up"));
+        strcpy_P(buffer, PSTR("scale up"));
       } else {
-        strcpy_P(buffer, PSTR("adjustscale ok"));
+        strcpy_P(buffer, PSTR("scale ok"));
+      }
+      name_size = 8;
+      // No room for the unit with 3 digits.
+      if (fabs(worst_error_) < 99.0f) {
+        sprintf_P(buffer + 8, PSTR("w%+.0fct"), worst_error_);
+      } else {
+        sprintf_P(buffer + 8, PSTR("w%+.0f"), Clip(worst_error_));
       }
       break;
 
@@ -441,20 +448,19 @@ void VcoTuner::Print(uint8_t line, char* buffer, uint8_t width) {
       }
       break;
 
-    case VCO_TUNER_LINE_NOW:
-      name_size = 3;
-      if (drifting && drift_signal_) {
-        sprintf_P(buffer, PSTR("now%+.1fct"), Clip(drift_now_));
-      } else {
-        strcpy_P(buffer, PSTR("now----"));
-      }
-      break;
-
-    case VCO_TUNER_LINE_SPAN:
+    case VCO_TUNER_LINE_DRIFT_PITCH:
+      name_size = 6;
+      strcpy_P(buffer, PSTR("----  span----"));
       if (drifting) {
-        sprintf_P(buffer, PSTR("span%.1fct"), Clip(drift_max_ - drift_min_));
-      } else {
-        strcpy_P(buffer, PSTR("span----"));
+        float span = Clip(drift_max_ - drift_min_);
+        if (drift_signal_) {
+          sprintf_P(buffer, fabs(drift_now_) < 99.0f ? PSTR("%+.1f") :
+              PSTR("%+.0f"), Clip(drift_now_));
+          AlignLeft(buffer, 6);
+        }
+        // No room for the decimal with 3 digits.
+        sprintf_P(buffer + 6, span < 99.0f ? PSTR("span%5.1f") :
+            PSTR("span%5.0f"), span);
       }
       break;
 

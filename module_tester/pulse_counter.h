@@ -46,18 +46,19 @@ struct PulseCounterSettings {
 // Lines of the clock analysis.
 enum ClockAnalysisLine {
   CLOCK_ANALYSIS_LINE_AVERAGE,
+  CLOCK_ANALYSIS_LINE_JITTER,
   CLOCK_ANALYSIS_LINE_MIN,
   CLOCK_ANALYSIS_LINE_MAX,
-  CLOCK_ANALYSIS_LINE_JITTER,
   CLOCK_ANALYSIS_NUM_LINES
 };
 
 // Lines of the statistics of the trigger delay.
 enum LatencyLine {
+  LATENCY_LINE_LAST,
+  LATENCY_LINE_MISSED,
   LATENCY_LINE_AVERAGE,
   LATENCY_LINE_MIN,
   LATENCY_LINE_MAX,
-  LATENCY_LINE_MISSED,
   LATENCY_NUM_LINES
 };
 
@@ -93,7 +94,6 @@ class PulseCounter {
   
   static void PrintPeriod(char* buffer, uint8_t width);
   static void PrintDuration(char* buffer, uint8_t width);
-  static void PrintLatency(char* buffer, uint8_t width);
 
   // Clock analysis: statistics of all the periods since this was called.
   static void RestartAnalysis();
@@ -126,8 +126,7 @@ class PulseCounter {
 
   // Statistics of all the delays since this was called.
   static void RestartLatencyStatistics();
-  static void PrintLatencyStatistics(
-      uint8_t line, char* buffer, uint8_t width);
+  static void PrintLatency(uint8_t line, char* buffer, uint8_t width);
 
  private:
   // The statistics stop at these numbers of pulses: 5 digits for the total. The

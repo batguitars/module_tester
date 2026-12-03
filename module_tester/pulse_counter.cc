@@ -159,21 +159,6 @@ void PulseCounter::PrintDuration(char* buffer, uint8_t width) {
 }
 
 /* static */
-void PulseCounter::PrintLatency(char* buffer, uint8_t width) {
-  uint16_t latency;
-  ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
-    latency = latency_;
-  }
-  if (latency == kNoLatency) {
-    sprintf(buffer, "lat.----");
-  } else {
-    sprintf(buffer, "lat.%.2fms",
-        (1000.0f * 510.0f / F_CPU) * static_cast<float>(latency));
-  }
-  avrlib::AlignRight(buffer + 4, width - 4);
-}
-
-/* static */
 void PulseCounter::RestartAnalysis() {
   ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
     analysis_started_ = false;
@@ -212,17 +197,19 @@ void PulseCounter::RestartLatencyStatistics() {
   }
 }
 
-static const prog_char latency_names[] PROGMEM = "lavglminlmaxmiss";
+static const prog_char latency_names[] PROGMEM = "lastmissavg.min.max.";
 
 /* static */
-void PulseCounter::PrintLatencyStatistics(
+void PulseCounter::PrintLatency(
     uint8_t line, char* buffer, uint8_t width) {
   uint32_t sum;
   uint16_t count;
   uint16_t missed;
   uint16_t shortest;
   uint16_t longest;
+  uint16_t last;
   ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+    last = latency_;
     sum = latency_sum_;
     count = latency_count_;
     missed = latency_missed_;
@@ -233,10 +220,11 @@ void PulseCounter::PrintLatencyStatistics(
   if (line == LATENCY_LINE_MISSED) {
     sprintf_P(buffer + 4, PSTR("%u/%lu"), missed,
         static_cast<uint32_t>(missed) + count);
-  } else if (!count) {
+  } else if (line == LATENCY_LINE_LAST ? last == kNoLatency : !count) {
     strcpy_P(buffer + 4, PSTR("----"));
   } else {
-    float value = static_cast<float>(sum) / static_cast<float>(count);
+    float value = line == LATENCY_LINE_LAST ?
+        last : static_cast<float>(sum) / static_cast<float>(count);
     if (line == LATENCY_LINE_MIN) {
       value = shortest;
     } else if (line == LATENCY_LINE_MAX) {
@@ -247,7 +235,7 @@ void PulseCounter::PrintLatencyStatistics(
   avrlib::AlignRight(buffer + 4, width - 4);
 }
 
-static const prog_char analysis_names[] PROGMEM = "avg.min.max.jit.";
+static const prog_char analysis_names[] PROGMEM = "avg.jit.min.max.";
 
 /* static */
 void PulseCounter::PrintAnalysis(uint8_t line, char* buffer, uint8_t width) {

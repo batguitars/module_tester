@@ -29,6 +29,7 @@
 #include "avrlib/string.h"
 
 #include "module_tester/parameter.h"
+#include "module_tester/signal_generator.h"
 
 namespace module_tester {
 
@@ -80,18 +81,31 @@ void FrequencyCounter::Init() {
 }
 
 /* static */
-void FrequencyCounter::Print(char* buffer, uint8_t width) {
+void FrequencyCounter::PrintUnit(
+    uint8_t unit, char* buffer, uint8_t width) {
+  if (overloaded_) {
+    strcpy_P(buffer, unit == FREQUENCY_COUNTER_UNIT_HZ ? PSTR("freqtoo high") :
+        (unit == FREQUENCY_COUNTER_UNIT_MIDI_NOTE ? PSTR("notetoo high") :
+         PSTR("int.too high")));
+    avrlib::AlignRight(buffer + 4, width - 4);
+    return;
+  }
   float frequency = F_CPU * static_cast<float>(current_num_measurements_) /
       static_cast<float>(current_interval_);
   if (current_interval_ == 0 || current_num_measurements_ == 0) {
     frequency = 0;
   }
-  if (data_.unit == FREQUENCY_COUNTER_UNIT_HZ) {
-    sprintf(buffer, "freq%3.2fHz", frequency);
-  } else if (data_.unit == FREQUENCY_COUNTER_UNIT_MIDI_NOTE) {
+  if (unit == FREQUENCY_COUNTER_UNIT_HZ) {
+    // Much faster than printing a float.
+    uint32_t value = static_cast<uint32_t>(frequency * 100.0f + 0.5f);
+    sprintf_P(buffer, PSTR("freq%lu.%02uHz"),
+        value / 100, static_cast<uint16_t>(value % 100));
+  } else if (unit == FREQUENCY_COUNTER_UNIT_MIDI_NOTE) {
     char note[4];
     
     float midi_note = 69.0f + (12.0f / 0.69314718f) * logf(frequency / 440.0f);
+    // This is slow: keep the output buffers full.
+    signal_generator.Render();
     float integral_part = roundf(midi_note);
     int16_t integral_part_int = static_cast<uint16_t>(integral_part);
     if (integral_part_int > 127) {
@@ -106,8 +120,10 @@ void FrequencyCounter::Print(char* buffer, uint8_t width) {
     } else {
       sprintf(buffer, "note----");
     }
-  } else if (data_.unit == FREQUENCY_COUNTER_UNIT_INTERVAL) {
+  } else if (unit == FREQUENCY_COUNTER_UNIT_INTERVAL) {
     float midi_note = 69.0f + (12.0f / 0.69314718f) * logf(frequency / 440.0f);
+    // This is slow: keep the output buffers full.
+    signal_generator.Render();
     int16_t note_integral = static_cast<int16_t>(midi_note * 100.0);
     if (!note_acquisition_delay_) {
       if (stable_note_ > (note_integral + 50)
@@ -127,10 +143,7 @@ void FrequencyCounter::Print(char* buffer, uint8_t width) {
         }
       }
     }
-    sprintf(buffer, "int.%d", note_interval_);
-  }
-  if (overloaded_) {
-    strcpy_P(buffer + 4, PSTR("too high"));
+    sprintf_P(buffer, PSTR("int.%d"), note_interval_);
   }
   avrlib::AlignRight(buffer + 4, width - 4);
 }

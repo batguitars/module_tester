@@ -141,38 +141,38 @@ static const prog_char signal_names[] PROGMEM = "---- clockgate cv   audio";
 static const prog_char signal_letters[] PROGMEM = "-CGVA";
 
 /* static */
-void CableTester::PrintInput(const CableTesterInput& input, char* buffer) {
-  // Current signal, followed by the initials of those found so far.
-  memcpy_P(buffer, signal_names + 5 * input.signal, 5);
-  buffer[5] = ' ';
+void CableTester::PrintFound(const CableTesterInput& input, char* buffer) {
+  // Initials of the signals found so far.
   for (uint8_t i = TEST_SIGNAL_CLOCK; i < TEST_SIGNAL_LAST; ++i) {
-    buffer[5 + i] = (input.seen & (1 << i)) ?
+    *buffer++ = (input.seen & (1 << i)) ?
         pgm_read_byte(signal_letters + i) : '-';
   }
-  buffer[10] = '\0';
+  *buffer = '\0';
 }
 
 /* static */
 void CableTester::Print(uint8_t line, char* buffer, uint8_t width) {
   switch (line) {
     case CABLE_TESTER_LINE_TEST:
-      strcpy_P(buffer, running_ ? PSTR("test on") : PSTR("test off"));
-      AlignRight(buffer + 5, width - 5);
+      sprintf_P(buffer, running_ ? PSTR("test on g%d a%d") :
+          PSTR("test offg%d a%d"), gate_.drops, audio_.drops);
+      AlignRight(buffer + 8, width - 8);
       break;
 
-    case CABLE_TESTER_LINE_GATE:
-      strcpy_P(buffer, PSTR("gate "));
-      PrintInput(gate_, buffer + 5);
+    case CABLE_TESTER_LINE_SIGNALS:
+      strcpy_P(buffer, PSTR("G       A      "));
+      memcpy_P(buffer + 2, signal_names + 5 * gate_.signal, 5);
+      memcpy_P(buffer + 10, signal_names + 5 * audio_.signal, 5);
       break;
 
-    case CABLE_TESTER_LINE_AUDIO:
-      strcpy_P(buffer, PSTR("aud. "));
-      PrintInput(audio_, buffer + 5);
+    case CABLE_TESTER_LINE_GATE_FOUND:
+      strcpy_P(buffer, PSTR("gate found "));
+      PrintFound(gate_, buffer + 11);
       break;
 
-    case CABLE_TESTER_LINE_DROPS:
-      sprintf_P(buffer, PSTR("dropsg%d a%d"), gate_.drops, audio_.drops);
-      AlignRight(buffer + 5, width - 5);
+    case CABLE_TESTER_LINE_AUDIO_FOUND:
+      strcpy_P(buffer, PSTR("aud. found "));
+      PrintFound(audio_, buffer + 11);
       break;
   }
 }

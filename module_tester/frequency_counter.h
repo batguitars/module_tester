@@ -61,7 +61,16 @@ class FrequencyCounter {
   static const FrequencyCounterSettings& data() { return data_; }
   static FrequencyCounterSettings* mutable_data() { return &data_; }
   
-  static void Print(char* buffer, uint8_t width);
+  static void Print(char* buffer, uint8_t width) {
+    PrintUnit(data_.unit, buffer, width);
+  }
+  // The note or, when it is already shown by Print(), the frequency.
+  static void PrintAlternate(char* buffer, uint8_t width) {
+    PrintUnit(
+        data_.unit == FREQUENCY_COUNTER_UNIT_MIDI_NOTE ?
+            FREQUENCY_COUNTER_UNIT_HZ : FREQUENCY_COUNTER_UNIT_MIDI_NOTE,
+        buffer, width);
+  }
 
   // Enables the detection of unsteady signals.
   static void set_track_spread(bool track_spread) {
@@ -87,6 +96,8 @@ class FrequencyCounter {
   static float Frequency(bool* steady);
 
  private:
+  static void PrintUnit(uint8_t unit, char* buffer, uint8_t width);
+
   static FrequencyCounterSettings data_;
    
   static uint32_t interval_;

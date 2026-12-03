@@ -28,9 +28,9 @@ namespace module_tester {
 
 enum CableTesterLine {
   CABLE_TESTER_LINE_TEST,
-  CABLE_TESTER_LINE_GATE,
-  CABLE_TESTER_LINE_AUDIO,
-  CABLE_TESTER_LINE_DROPS,
+  CABLE_TESTER_LINE_SIGNALS,
+  CABLE_TESTER_LINE_GATE_FOUND,
+  CABLE_TESTER_LINE_AUDIO_FOUND,
   CABLE_TESTER_NUM_LINES
 };
 
@@ -78,7 +78,7 @@ class CableTester {
  private:
   static void OnEdge(CableTesterInput* input, uint32_t period);
   static void CheckTimeout(CableTesterInput* input);
-  static void PrintInput(const CableTesterInput& input, char* buffer);
+  static void PrintFound(const CableTesterInput& input, char* buffer);
 
   static volatile bool running_;
   static CableTesterInput gate_;

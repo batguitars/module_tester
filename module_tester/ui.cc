@@ -39,58 +39,63 @@
 
 namespace module_tester {
 
-// Lines of the gate input page.
-static const uint8_t kLatencyFirstLine = 3;
-static const uint8_t kClockAnalysisFirstLine =
-    kLatencyFirstLine + LATENCY_NUM_LINES;
-static const uint8_t kCableTesterFirstLine =
-    kClockAnalysisFirstLine + CLOCK_ANALYSIS_NUM_LINES;
-static const uint8_t kMidiMonitorFirstLine =
-    kCableTesterFirstLine + CABLE_TESTER_NUM_LINES;
+static const uint16_t kTitleDurationMs = 700;
 
-const prog_PageInfo page_registry[] PROGMEM = {
-  // Clock output
-  {
-    8,
-    PRM_CLOCK_TEMPO
-  },
-  // Gate output
-  {
-    9,
-    PRM_GATE_PERIOD
-  },
-  // CV output
-  // The last line is the calibration guide, which is not a parameter.
-  {
-    13,
-    PRM_CV_MODE
-  },
-  // Audio output
-  {
-    8,
-    PRM_SYNTH_MODE
-  },
-  // Audio input
-  {
-    1 + VCO_TUNER_NUM_LINES,
-    PRM_FREQUENCY_COUNTER_UNIT
-  },
-  // Gate input
-  {
-    kMidiMonitorFirstLine + MIDI_MONITOR_NUM_LINES,
-    PRM_PULSE_COUNTER_UNIT
-  }
+static const prog_SubPageInfo sub_pages[UI_SUB_PAGE_LAST] PROGMEM = {
+  { UI_PAGE_CLOCK_OUT, 5, PRM_CLOCK_TEMPO, "CLOCK" },
+  { UI_PAGE_CLOCK_OUT, 3, PRM_CLOCK_MIDI_MODE, "SETUP" },
+
+  { UI_PAGE_GATE_OUT, 4, PRM_GATE_PERIOD, "GATE" },
+  { UI_PAGE_GATE_OUT, 3, PRM_GATE_STEPS, "PATTERN" },
+  { UI_PAGE_GATE_OUT, 2, PRM_GATE_FIRE, "BURST" },
+
+  { UI_PAGE_CV_OUT, 6, PRM_CV_MODE, "CV" },
+  { UI_PAGE_CV_OUT, 4, PRM_CV_ROOT, "NOTES" },
+  // The first line is the calibration guide, which is not a parameter.
+  { UI_PAGE_CV_OUT, 3, PRM_CV_CAL_POINT - 1, "CALIBRATE" },
+
+  { UI_PAGE_AUDIO_OUT, 5, PRM_SYNTH_MODE, "AUDIO" },
+  { UI_PAGE_AUDIO_OUT, 3, PRM_SYNTH_ENVELOPE, "ENVELOPE" },
+
+  { UI_PAGE_AUDIO_IN, 2, PRM_FREQUENCY_COUNTER_UNIT, "FREQUENCY" },
+  { UI_PAGE_AUDIO_IN, VCO_TUNER_LINE_DRIFT - VCO_TUNER_LINE_TUNE, 0,
+    "TUNER" },
+  { UI_PAGE_AUDIO_IN, kNumTuningPoints, 0, "POINTS" },
+  { UI_PAGE_AUDIO_IN, VCO_TUNER_LINE_POINTS - VCO_TUNER_LINE_DRIFT, 0,
+    "DRIFT" },
+
+  { UI_PAGE_GATE_IN, 2, PRM_PULSE_COUNTER_UNIT, "PULSE" },
+  { UI_PAGE_GATE_IN, CLOCK_ANALYSIS_NUM_LINES, 0, "CLOCK IN" },
+  { UI_PAGE_GATE_IN, LATENCY_NUM_LINES, 0, "DELAY" },
+  { UI_PAGE_GATE_IN, CABLE_TESTER_NUM_LINES, 0, "CABLE TEST" },
+  { UI_PAGE_GATE_IN, MIDI_MONITOR_NUM_LINES, 0, "MIDI IN" },
 };
+
+static inline uint8_t SubPageToPage(uint8_t sub_page) {
+  return pgm_read_byte(&sub_pages[sub_page].page);
+}
+
+static uint8_t FirstSubPage(uint8_t page) {
+  uint8_t sub_page = 0;
+  while (SubPageToPage(sub_page) != page) {
+    ++sub_page;
+  }
+  return sub_page;
+}
 
 /* <static> */
 uint8_t Ui::cycle_;
 bool Ui::editing_;
 uint8_t Ui::guide_step_;
-int8_t Ui::page_active_control_[kNumPages];
-int8_t Ui::page_scrolling_[kNumPages];
+uint8_t Ui::sub_page_;
+uint8_t Ui::page_sub_page_[kNumPages];
+int8_t Ui::sub_page_active_control_[UI_SUB_PAGE_LAST];
+int8_t Ui::sub_page_scrolling_[UI_SUB_PAGE_LAST];
+bool Ui::title_visible_;
+uint32_t Ui::title_time_;
 bool Ui::gate_;
 UiPage Ui::page_;
-PageInfo Ui::page_info_;
+SubPageInfo Ui::page_info_;
 int8_t Ui::active_control_;
 int8_t Ui::scrolling_;
 Encoder Ui::encoder_;
@@ -109,8 +114,12 @@ void Ui::Init() {
   leds_.Init();
   lcd.Init();
   display.Init();
-  page_ = UI_PAGE_GATE_IN;  // Any other page.
-  ChangePage(UI_PAGE_CLOCK_OUT);
+  for (uint8_t i = 0; i < kNumPages; ++i) {
+    page_sub_page_[i] = FirstSubPage(i);
+  }
+  pulse_counter.RestartAnalysis();
+  pulse_counter.RestartLatencyStatistics();
+  ChangeSubPage(UI_SUB_PAGE_CLOCK);
   display.Clear();
   lcd.SetCustomCharMapRes(&chr_special_characters[0], 7, 1);
   RedrawScreen();
@@ -122,9 +131,8 @@ void Ui::CancelReset() {
 }
 
 /* static */
-bool Ui::OnCalibrationGuideLine() {
-  return page_ == UI_PAGE_CV_OUT &&
-      active_control_ == page_info_.num_parameters - 1;
+bool Ui::IsCalibrationGuideLine(uint8_t control_id) {
+  return sub_page_ == UI_SUB_PAGE_CALIBRATE && control_id == 0;
 }
 
 /* static */
@@ -187,7 +195,7 @@ void Ui::OnClick() {
     NextCalibrationPoint();
     return;
   }
-  if (OnCalibrationGuideLine()) {
+  if (IsCalibrationGuideLine(active_control_)) {
     StartCalibrationGuide();
     return;
   }
@@ -208,23 +216,37 @@ void Ui::OnClick() {
     signal_generator.FireBurst();
     return;
   }
-  if (page_ == UI_PAGE_AUDIO_IN && active_control_ > 0) {
-    // Start/stop the VCO tuning helper; the other lines are read-only.
-    vco_tuner.OnClick(active_control_ - 1);
-    return;
-  }
-  if (page_ == UI_PAGE_GATE_IN && active_control_ > 1) {
-    // Restart the analysis, or start/stop the test; the other lines are read-only.
-    if (active_control_ == kCableTesterFirstLine + CABLE_TESTER_LINE_TEST) {
-      cable_tester.OnClick(CABLE_TESTER_LINE_TEST);
-    } else if (active_control_ >= kClockAnalysisFirstLine &&
-        active_control_ < kCableTesterFirstLine) {
+  switch (sub_page_) {
+    case UI_SUB_PAGE_FREQUENCY:
+      if (active_control_ != 0) {
+        return;
+      }
+      break;
+
+    case UI_SUB_PAGE_TUNER:
+      vco_tuner.OnClick(VCO_TUNER_LINE_TUNE + active_control_);
+      return;
+
+    case UI_SUB_PAGE_DRIFT:
+      vco_tuner.OnClick(VCO_TUNER_LINE_DRIFT + active_control_);
+      return;
+
+    case UI_SUB_PAGE_CLOCK_IN:
       pulse_counter.RestartAnalysis();
-    } else if (active_control_ >= kLatencyFirstLine - 1 &&
-        active_control_ < kClockAnalysisFirstLine) {
+      return;
+
+    case UI_SUB_PAGE_DELAY:
       pulse_counter.RestartLatencyStatistics();
-    }
-    return;
+      return;
+
+    case UI_SUB_PAGE_CABLE_TEST:
+      cable_tester.OnClick(active_control_);
+      return;
+
+    case UI_SUB_PAGE_POINTS:
+    case UI_SUB_PAGE_MIDI_IN:
+      // Read-only.
+      return;
   }
   editing_ = !editing_;
   if (!editing_) {
@@ -280,8 +302,8 @@ void Ui::OnIncrement(int8_t increment) {
     active_control_ += increment;
     if (active_control_ < 0) {
       active_control_ = 0;
-    } else if (active_control_ >= page_info_.num_parameters) {
-      active_control_ = page_info_.num_parameters - 1;
+    } else if (active_control_ >= page_info_.num_lines) {
+      active_control_ = page_info_.num_lines - 1;
     }
     // Scroll the screen if necessary.
     if (active_control_ >= scrolling_ + kLcdHeight) {
@@ -304,138 +326,196 @@ void Ui::OnIncrement(int8_t increment) {
 }
 
 /* static */
+void Ui::RedrawTitle() {
+  // Title, and number of the sub-page, for example "TUNER        2/4".
+  char line_buffer[kLcdWidth + 1];
+  uint8_t first = FirstSubPage(page_);
+  uint8_t count = 0;
+  while (first + count < UI_SUB_PAGE_LAST &&
+      SubPageToPage(first + count) == page_) {
+    ++count;
+  }
+  strcpy(line_buffer, page_info_.title);
+  AlignLeft(line_buffer, kLcdWidth - 3);
+  sprintf_P(line_buffer + kLcdWidth - 3, PSTR("%d/%d"),
+      sub_page_ - first + 1, count);
+  display.Print(0, line_buffer);
+}
+
+/* static */
 void Ui::RedrawScreen() {
+  if (title_visible_) {
+    RedrawTitle();
+    return;
+  }
   if (guide_step_) {
     RedrawCalibrationGuide();
     return;
   }
-  if (page_ < UI_PAGE_AUDIO_IN) {
-    RedrawScreenOutput();
-  } else if (page_ == UI_PAGE_AUDIO_IN) {
-    RedrawScreenAudioIn();
-  } else if (page_ == UI_PAGE_GATE_IN) {
-    RedrawScreenGateIn();
+  for (uint8_t i = 0; i < kLcdHeight; ++i) {
+    if (i) {
+      // Formatting a line takes some time: keep the output buffers full.
+      signal_generator.Render();
+    }
+    RedrawLine(i);
   }
 }
 
 /* static */
-void Ui::RedrawScreenOutput() {
+void Ui::RedrawLine(uint8_t line) {
   char line_buffer[kLcdWidth + 1];
+  uint8_t control_id = line + scrolling_;
+  memset(line_buffer, ' ', sizeof(line_buffer));
+  line_buffer[kLcdWidth] = '\0';
+  PrintLine(control_id, line_buffer);
+  PrintCursor(control_id, line_buffer);
+  // Erases the end of the previous line.
+  AlignLeft(line_buffer, kLcdWidth);
+  display.Print(line, line_buffer);
+}
 
-  for (uint8_t i = 0; i < kLcdHeight; ++i) {
-    uint8_t control_id = i + scrolling_;
-    
-    memset(line_buffer, ' ', sizeof(line_buffer));
-    line_buffer[kLcdWidth] = '\0';
-    if (control_id == active_control_ && !editing_) {
-      line_buffer[0] = '>';
-    }
-    if (page_ == UI_PAGE_CV_OUT &&
-        control_id == page_info_.num_parameters - 1) {
-      // Number of points left.
-      uint8_t n = signal_generator.NumUntrimmedPoints();
-      if (n) {
-        sprintf_P(line_buffer + 1, PSTR("guide %d unset"), n);
+/* static */
+void Ui::PrintLine(uint8_t control_id, char* line_buffer) {
+  char* buffer = line_buffer + 1;
+  uint8_t width = kLcdWidth - 1;
+  switch (sub_page_) {
+    case UI_SUB_PAGE_FREQUENCY:
+      if (control_id == 0) {
+        frequency_counter.Print(buffer, width);
       } else {
-        strcpy_P(line_buffer + 1, PSTR("guide all set"));
+        frequency_counter.PrintAlternate(buffer, width);
       }
-      AlignRight(line_buffer + 6, kLcdWidth - 6);
-    } else if (page_ <= UI_PAGE_AUDIO_OUT) {
-      const Parameter& p = parameter_manager.parameter(
-          page_info_.first_parameter + control_id);
-      p.Format(
-          parameter_manager.GetValue(p),
-          editing_ && control_id == active_control_ ? '>' : ' ',
-          line_buffer + 1,
-          kLcdWidth - 1);
-    }
-    display.Print(i, line_buffer);
+      break;
+
+    case UI_SUB_PAGE_TUNER:
+      vco_tuner.Print(VCO_TUNER_LINE_TUNE + control_id, buffer, width);
+      break;
+
+    case UI_SUB_PAGE_POINTS:
+      vco_tuner.Print(VCO_TUNER_LINE_POINTS + control_id, buffer, width);
+      break;
+
+    case UI_SUB_PAGE_DRIFT:
+      vco_tuner.Print(VCO_TUNER_LINE_DRIFT + control_id, buffer, width);
+      break;
+
+    case UI_SUB_PAGE_PULSE:
+      if (control_id == 0) {
+        pulse_counter.PrintPeriod(buffer, width);
+      } else {
+        pulse_counter.PrintDuration(buffer, width);
+      }
+      break;
+
+    case UI_SUB_PAGE_CLOCK_IN:
+      pulse_counter.PrintAnalysis(control_id, buffer, width);
+      break;
+
+    case UI_SUB_PAGE_DELAY:
+      pulse_counter.PrintLatency(control_id, buffer, width);
+      break;
+
+    case UI_SUB_PAGE_CABLE_TEST:
+      cable_tester.Print(control_id, buffer, width);
+      break;
+
+    case UI_SUB_PAGE_MIDI_IN:
+      midi_monitor.Print(control_id, buffer, width);
+      break;
+
+    default:
+      if (IsCalibrationGuideLine(control_id)) {
+        // Number of points left.
+        uint8_t n = signal_generator.NumUntrimmedPoints();
+        if (n) {
+          sprintf_P(buffer, PSTR("guide %d unset"), n);
+        } else {
+          strcpy_P(buffer, PSTR("guide all set"));
+        }
+        AlignRight(buffer + 5, width - 5);
+      } else {
+        const Parameter& p = parameter_manager.parameter(
+            page_info_.first_parameter + control_id);
+        p.Format(
+            parameter_manager.GetValue(p),
+            editing_ && control_id == active_control_ ? '>' : ' ',
+            buffer,
+            width);
+      }
+      break;
   }
 }
 
 /* static */
 void Ui::PrintCursor(uint8_t control_id, char* line_buffer) {
-  if (control_id == active_control_) {
-    // Between the name and the value when editing, if there is room.
-    line_buffer[editing_ && line_buffer[5] == ' ' ? 5 : 0] = '>';
-  }
-}
-
-/* static */
-void Ui::RedrawScreenAudioIn() {
-  char line_buffer[kLcdWidth + 1];
-  for (uint8_t i = 0; i < kLcdHeight; ++i) {
-    uint8_t control_id = i + scrolling_;
-    memset(line_buffer, ' ', sizeof(line_buffer));
-    line_buffer[kLcdWidth] = '\0';
-    if (control_id == 0) {
-      frequency_counter.Print(line_buffer + 1, kLcdWidth - 1);
-    } else {
-      vco_tuner.Print(control_id - 1, line_buffer + 1, kLcdWidth - 1);
-    }
-    PrintCursor(control_id, line_buffer);
-    display.Print(i, line_buffer);
-  }
-}
-
-/* static */
-void Ui::RedrawScreenGateIn() {
-  char line_buffer[kLcdWidth + 1];
-  for (uint8_t i = 0; i < kLcdHeight; ++i) {
-    uint8_t control_id = i + scrolling_;
-    memset(line_buffer, ' ', sizeof(line_buffer));
-    line_buffer[kLcdWidth] = '\0';
-    if (control_id == 0) {
-      pulse_counter.PrintPeriod(line_buffer + 1, kLcdWidth - 1);
-    } else if (control_id == 1) {
-      pulse_counter.PrintDuration(line_buffer + 1, kLcdWidth - 1);
-    } else if (control_id == 2) {
-      pulse_counter.PrintLatency(line_buffer + 1, kLcdWidth - 1);
-    } else if (control_id < kClockAnalysisFirstLine) {
-      pulse_counter.PrintLatencyStatistics(
-          control_id - kLatencyFirstLine, line_buffer + 1, kLcdWidth - 1);
-    } else if (control_id < kCableTesterFirstLine) {
-      pulse_counter.PrintAnalysis(
-          control_id - kClockAnalysisFirstLine, line_buffer + 1, kLcdWidth - 1);
-    } else if (control_id < kMidiMonitorFirstLine) {
-      cable_tester.Print(
-          control_id - kCableTesterFirstLine, line_buffer + 1, kLcdWidth - 1);
-    } else {
-      midi_monitor.Print(
-          control_id - kMidiMonitorFirstLine, line_buffer + 1, kLcdWidth - 1);
-    }
-    PrintCursor(control_id, line_buffer);
-    display.Print(i, line_buffer);
-  }
-}
-
-/* static */
-void Ui::ChangePage(UiPage page) {
-  CancelReset();
-  if (page == page_) {
-    // The button of the current page only ends what is being edited.
-    if (editing_) {
-      editing_ = false;
-      settings_storage.RequestSave();
-    }
-    StopCalibrationGuide();
+  if (control_id != active_control_) {
     return;
   }
-  page_active_control_[page_] = active_control_;
-  page_scrolling_[page_] = scrolling_;
+  if (!editing_) {
+    line_buffer[0] = '>';
+  } else if (page_ >= UI_PAGE_AUDIO_IN) {
+    // Between the name and the value, if there is room. The parameters of the
+    // output pages are already marked.
+    line_buffer[line_buffer[5] == ' ' ? 5 : 0] = '>';
+  }
+}
+
+/* static */
+void Ui::EndEditing() {
   if (editing_) {
+    editing_ = false;
     settings_storage.RequestSave();
   }
   StopCalibrationGuide();
-  vco_tuner.Stop();
-  cable_tester.Stop();
-  pulse_counter.RestartAnalysis();
-  pulse_counter.RestartLatencyStatistics();
+}
+
+/* static */
+void Ui::OnPageButton(UiPage page) {
+  CancelReset();
+  if (page != page_) {
+    ChangeSubPage(page_sub_page_[page]);
+  } else if (editing_ || guide_step_) {
+    EndEditing();
+  } else {
+    // Next sub-page.
+    uint8_t next = sub_page_ + 1;
+    if (next == UI_SUB_PAGE_LAST || SubPageToPage(next) != page) {
+      next = FirstSubPage(page);
+    }
+    ChangeSubPage(next);
+  }
+}
+
+/* static */
+void Ui::ChangeSubPage(uint8_t sub_page) {
+  EndEditing();
+  sub_page_active_control_[sub_page_] = active_control_;
+  sub_page_scrolling_[sub_page_] = scrolling_;
+
+  // Stop everything which can't be seen on the new sub-page.
+  VcoTunerMode mode = vco_tuner.mode();
+  if (!(mode == VCO_TUNER_TUNE &&
+          (sub_page == UI_SUB_PAGE_TUNER || sub_page == UI_SUB_PAGE_POINTS)) &&
+      !(mode == VCO_TUNER_DRIFT && sub_page == UI_SUB_PAGE_DRIFT)) {
+    vco_tuner.Stop();
+  }
+  if (sub_page != UI_SUB_PAGE_CABLE_TEST) {
+    cable_tester.Stop();
+  }
+  UiPage page = static_cast<UiPage>(SubPageToPage(sub_page));
+  if (page != page_) {
+    pulse_counter.RestartAnalysis();
+    pulse_counter.RestartLatencyStatistics();
+  }
+
   page_ = page;
-  memcpy_P(&page_info_, &page_registry[page], sizeof(PageInfo));
-  scrolling_ = page_scrolling_[page];
-  active_control_ = page_active_control_[page];
-  editing_ = false;
+  sub_page_ = sub_page;
+  page_sub_page_[page] = sub_page;
+  memcpy_P(&page_info_, &sub_pages[sub_page], sizeof(SubPageInfo));
+  active_control_ = sub_page_active_control_[sub_page];
+  scrolling_ = sub_page_scrolling_[sub_page];
+  title_visible_ = true;
+  title_time_ = milliseconds();
 }
 
 /* static */
@@ -499,30 +579,42 @@ void Ui::DoEvents() {
     
     switch (e.control_type) {
       case CONTROL_ENCODER_CLICK:
+        title_visible_ = false;
         OnClick();
         break;
         
       case CONTROL_ENCODER:
+        title_visible_ = false;
         OnIncrement(e.value);
         break;
         
       case CONTROL_SWITCH:
-        ChangePage(static_cast<UiPage>(e.control_id));
+        OnPageButton(static_cast<UiPage>(e.control_id));
         break;
     }
     redraw = true;
   }
   UpdateCalibrationMode();
-  
+
+  if (title_visible_ && milliseconds() - title_time_ > kTitleDurationMs) {
+    title_visible_ = false;
+    redraw = true;
+  }
+
   if (queue_.idle_time_ms() > 1000) {
     queue_.Touch();
     redraw = true;
   }
 
-  if (queue_.idle_time_ms() > 100 && page_ >= UI_PAGE_AUDIO_IN) {
-    // Redraw measurement page at 10 Hz.
+  if (queue_.idle_time_ms() > 50 && page_ >= UI_PAGE_AUDIO_IN) {
+    // Redraw measurement page at 10 Hz, one line at a time: redrawing the whole
+    // screen could take too much time when the audio input is busy.
+    static uint8_t line = 0;
     queue_.Touch();
-    redraw = true;
+    if (!title_visible_) {
+      RedrawLine(line);
+      line ^= 1;
+    }
   }
   
   if (redraw) {
