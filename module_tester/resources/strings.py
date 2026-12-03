@@ -69,12 +69,18 @@ sine
 1oct arp
 2oct arp
 chrm.scl
+maj.scl
+min.scl
+maj.pent
+min.pent
 c1 note
 c3 note
+fixed
 
  off
 gate
 trigger
+att/dec
 
   off
 note
@@ -109,4 +115,54 @@ noise
 note
 gate
 on
+
+cal pt
+trim
+level
+
+attack
+decay
+random
+divide
+swing
+source
+steps
+fills
+prob.
+burst
+fire
+step
+root
+octave
+glide
+sweep
+
+     off
+ 1ms
+2ms
+5ms
+10ms
+20ms
+50ms
+100ms
+200ms
+500ms
+1s
+2s
+5s
+
+      off
+   1s
+   2s
+   5s
+   10s
+
+  period
+cv step
+manual
+
+   period
+gate in
+
+click
 """

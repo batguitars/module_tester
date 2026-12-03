@@ -19,6 +19,7 @@
 
 #include "module_tester/signal_generator.h"
 
+#include <avr/eeprom.h>
 #include <avr/pgmspace.h>
 
 #include "avrlib/gpio.h"
@@ -40,6 +41,9 @@ SignalGeneratorState SignalGenerator::state_;
 uint16_t SignalGenerator::cv_samples_[kCvBlockSize];
 
 /* static */
+int16_t SignalGenerator::cv_levels_[kCvBlockSize];
+
+/* static */
 avrlib::RingBuffer<AudioBufferSpecs> SignalGenerator::audio_buffer_;
 
 /* static */
@@ -52,7 +56,25 @@ uint16_t SignalGenerator::pitch_bend_;
 uint8_t SignalGenerator::modulation_;
 
 /* static */
-uint16_t SignalGenerator::last_note_value_;
+bool SignalGenerator::cv_calibration_mode_;
+
+/* static */
+bool SignalGenerator::tuning_enabled_;
+
+/* static */
+uint8_t SignalGenerator::tuning_volts_;
+
+/* static */
+uint16_t SignalGenerator::cv_stepped_;
+
+/* static */
+uint8_t SignalGenerator::cv_calibration_trim_[kCvCalibrationNumPoints];
+
+/* static */
+int16_t SignalGenerator::cv_calibration_code_[kCvCalibrationNumPoints];
+
+/* static */
+int16_t SignalGenerator::last_note_value_;
 
 /* static */
 NoteStack<10> SignalGenerator::note_stack_;
@@ -67,7 +89,48 @@ const prog_SignalGeneratorSettings init_settings PROGMEM = {
   PERIOD_1_S, PULSE_DURATION_50_PERCENT, GATE_MIDI_MODE_OFF, 0,
   CV_MODE_TRIANGLE_LFO, PERIOD_1_S, CV_RANGE_PM_5V, CV_MIDI_MODE_OFF,
   AUDIO_MODE_SINE, 69, AUDIO_ENVELOPE_MODE_OFF, AUDIO_MIDI_MODE_OFF,
+  kCvCalibrationZeroPoint, 128,
+  100,
+  ENVELOPE_TIME_10_MS, ENVELOPE_TIME_500_MS,
+  false, CV_STEP_SOURCE_PERIOD, 0, 1, 0,
+  1, 50,
+  GATE_SOURCE_PERIOD, 8, 8, 20, 1,
+  AUDIO_SWEEP_OFF, 20,
 };
+
+// CV calibration data, stored in the internal EEPROM.
+// The magic number identifies the format of the table, so that data stored
+// in another format is not misinterpreted: 0xca was the old 2-point
+// (offset/scale) calibration; 0xcb is the 0.5V table (unchanged, so that
+// existing 0.5V calibrations still load), 0xcc the 0.25V one and 0xcd the
+// 1.0V one.
+#if CV_CALIBRATION_STEP_MV == 250
+static const uint8_t kCalibrationMagic = 0xcc;
+#elif CV_CALIBRATION_STEP_MV == 500
+static const uint8_t kCalibrationMagic = 0xcb;
+#else
+static const uint8_t kCalibrationMagic = 0xcd;
+#endif
+static uint8_t* const kCalibrationEepromAddress = (uint8_t*)(0);
+
+struct CvCalibrationStorage {
+  uint8_t magic;
+  uint8_t trim[kCvCalibrationNumPoints];
+};
+
+// The CV sources compute the requested voltage exactly, in 1/4096V (0.24mV)
+// "levels", and it is only rounded to a DAC code once, after calibration.
+// Calibration points are a power of two levels apart (1024, 2048 or 4096 for
+// 0.25V, 0.5V or 1.0V), so finding the segment and the position within it
+// needs no division.
+//
+// DAC codes: 2048 is 0V, and the output is inverted (lower code = higher
+// voltage), with 4096 / 12.288V = 333.33 codes per volt. The calibrated codes
+// of the points are kept in 1/8 DAC codes.
+static const int16_t kCvLevelsPerVolt = 4096;
+static const int16_t kCvZeroCodeTimes8 = 2048 * 8;
+// Slightly beyond the DAC range (+/-6.144V); the result is clamped anyway.
+static const int16_t kCvMaxLevel = 25600;
 
 /* static */
 void SignalGenerator::Init() {
@@ -75,45 +138,119 @@ void SignalGenerator::Init() {
   note_stack_.Init();
   pitch_bend_ = 8192;
   modulation_ = 0;
+  cv_calibration_mode_ = false;
+  state_.gate_step_active = true;
+  LoadCalibration();
+}
+
+/* static */
+void SignalGenerator::UpdateCalibrationCode(uint8_t point) {
+  // Nominal code, in 1/8 DAC codes: 2048 - (point - zero) * step * 333.33,
+  // so (point - zero) * step_mV * 8 / 3 eighths of a code from 0V, rounded
+  // to the nearest 1/8 code. The output is inverted: a positive trim lowers
+  // the code.
+  int32_t offset = static_cast<int32_t>(
+      static_cast<int8_t>(point) - kCvCalibrationZeroPoint) *
+      (CV_CALIBRATION_STEP_MV * 8);
+  offset = (offset + (offset >= 0 ? 1 : -1)) / 3;
+  cv_calibration_code_[point] = kCvZeroCodeTimes8 - offset -
+      8 * (static_cast<int16_t>(cv_calibration_trim_[point]) - 128);
+}
+
+/* static */
+void SignalGenerator::LoadCalibration() {
+  CvCalibrationStorage storage;
+  eeprom_read_block(&storage, kCalibrationEepromAddress, sizeof(storage));
+  bool valid = storage.magic == kCalibrationMagic;
+  for (uint8_t i = 0; i < kCvCalibrationNumPoints; ++i) {
+    if (storage.trim[i] == 0) {
+      valid = false;
+    }
+  }
+  for (uint8_t i = 0; i < kCvCalibrationNumPoints; ++i) {
+    cv_calibration_trim_[i] = valid ? storage.trim[i] : 128;
+    UpdateCalibrationCode(i);
+  }
+  data_.cv_calibration.trim = cv_calibration_trim_[data_.cv_calibration.point];
+}
+
+/* static */
+void SignalGenerator::SaveCalibration() {
+  CvCalibrationStorage storage;
+  storage.magic = kCalibrationMagic;
+  memcpy(storage.trim, cv_calibration_trim_, sizeof(storage.trim));
+  // Only writes the bytes which have changed.
+  eeprom_update_block(&storage, kCalibrationEepromAddress, sizeof(storage));
+}
+
+/* static */
+void SignalGenerator::SyncCalibration() {
+  // The "trim" parameter edited by the UI is a window on the calibration
+  // table: when the selected point changes, it is loaded with the trim of the
+  // new point; when it is edited, the change is copied back to the table.
+  static uint8_t synced_point = 0xff;
+  uint8_t point = data_.cv_calibration.point;
+  if (point >= kCvCalibrationNumPoints) {
+    point = data_.cv_calibration.point = kCvCalibrationNumPoints - 1;
+  }
+  if (point != synced_point) {
+    data_.cv_calibration.trim = cv_calibration_trim_[point];
+    synced_point = point;
+  } else if (data_.cv_calibration.trim != cv_calibration_trim_[point]) {
+    cv_calibration_trim_[point] = data_.cv_calibration.trim;
+    UpdateCalibrationCode(point);
+  }
 }
 
 /* static */
 void SignalGenerator::Render() {
   Gpio<PortD, 7>::set_mode(DIGITAL_OUTPUT);
-  
+
   // Render some audio samples.
-  while (audio_buffer_.writable() >= kAudioBlockSize) {
-    Gpio<PortD, 7>::High();
-    uint8_t frequency = data_.audio.frequency;
-    if (data_.audio.midi_mode == AUDIO_MIDI_MODE_NOTE ||
-        data_.audio.midi_mode == AUDIO_MIDI_MODE_ON) {
-      if (note_stack_.size()) {
-        state_.last_midi_note = note_stack_.most_recent_note().note;
-        if (state_.last_midi_note < 12) {
-          state_.last_midi_note = 12;
-        } else if (state_.last_midi_note > 108) {
-          state_.last_midi_note = 108;
+  // Audio and CV blocks are interleaved, so that one does not starve the other.
+  // The number of passes is limited (it is enough to fill empty buffers), so
+  // that the UI still runs when there is not enough CPU time.
+  bool busy = true;
+  for (uint8_t pass = 0; busy && pass < 4; ++pass) {
+    busy = false;
+    if (audio_buffer_.writable() >= kAudioBlockSize) {
+      busy = true;
+      Gpio<PortD, 7>::High();
+      uint8_t frequency = data_.audio.frequency;
+      if (data_.audio.midi_mode == AUDIO_MIDI_MODE_NOTE ||
+          data_.audio.midi_mode == AUDIO_MIDI_MODE_ON) {
+        if (note_stack_.size()) {
+          state_.last_midi_note = note_stack_.most_recent_note().note;
+          if (state_.last_midi_note < 12) {
+            state_.last_midi_note = 12;
+          } else if (state_.last_midi_note > 108) {
+            state_.last_midi_note = 108;
+          }
         }
+        frequency = state_.last_midi_note + 9 - 12;
       }
-      frequency = state_.last_midi_note + 9 - 12;
+      state_.audio_phase_increment = pgm_read_dword(
+          lut_audio_phase_increment + frequency);
+      state_.audio_midi_note = pgm_read_word(lut_audio_midi_note + frequency);
+      if (data_.audio_sweep) {
+        UpdateSweep();
+      }
+      AudioRenderFn render_fn;
+      memcpy_P(&render_fn, fn_table_ + data_.audio.mode, sizeof(AudioRenderFn));
+      (*render_fn)();
+      Gpio<PortD, 7>::Low();
     }
-    state_.audio_phase_increment = pgm_read_dword(
-        lut_audio_phase_increment + frequency);
-    state_.audio_midi_note = pgm_read_word(lut_audio_midi_note + frequency);
-    AudioRenderFn render_fn;
-    memcpy_P(&render_fn, fn_table_ + data_.audio.mode, sizeof(AudioRenderFn));
-    (*render_fn)();
-    Gpio<PortD, 7>::Low();
-  }
-  
-  // Render some CV samples.
-  while (cv_buffer_.writable() >= kCvBlockSize) {
-    UpdateIncrements();
-    RenderCv();
-    RenderClock();
-    RenderGate();
-    for (uint8_t i = 0; i < kCvBlockSize; ++i) {
-      cv_buffer_.Overwrite(cv_samples_[i]);
+
+    // Render some CV samples.
+    if (cv_buffer_.writable() >= kCvBlockSize) {
+      busy = true;
+      UpdateIncrements();
+      RenderCv();
+      RenderClock();
+      RenderGate();
+      for (uint8_t i = 0; i < kCvBlockSize; ++i) {
+        cv_buffer_.Overwrite(cv_samples_[i]);
+      }
     }
   }
 }
@@ -121,8 +258,11 @@ void SignalGenerator::Render() {
 /* static */
 void SignalGenerator::UpdateIncrements() {
   // Clock.
-  uint32_t increment = pgm_read_dword(
-      lut_tempo_phase_increment + data_.clock.tempo - 40);
+  // The table starts at 40 BPM; slower tempos are read 2 octaves up.
+  uint8_t tempo = data_.clock.tempo;
+  uint32_t increment = tempo >= 40 ?
+      pgm_read_dword(lut_tempo_phase_increment + tempo - 40) :
+      pgm_read_dword(lut_tempo_phase_increment + tempo * 4 - 40) >> 2;
   state_.clock_pulse_duration = pgm_read_word(
       lut_pulse_duration + data_.clock.pulse_duration);
   state_.clock_pulse_ratio = pgm_read_word(
@@ -140,6 +280,22 @@ void SignalGenerator::UpdateIncrements() {
     case CLOCK_RESOLUTION_24_PPQN:
       state_.clock_phase_increment = (increment << 1) + increment;
       break;
+  }
+  // The divisions are slow, so they are only done when something has changed.
+  static uint32_t cached_increment = 0;
+  static uint8_t cached_divider = 0;
+  static uint8_t cached_swing = 0;
+  increment = state_.clock_phase_increment;
+  if (increment != cached_increment ||
+      data_.clock_divider != cached_divider ||
+      data_.clock_swing != cached_swing) {
+    cached_increment = increment;
+    cached_divider = data_.clock_divider;
+    cached_swing = data_.clock_swing;
+    increment /= cached_divider;
+    // At most 42M (240 BPM, 24 ppqn) * 50: no overflow.
+    state_.clock_swing_increment[0] = increment * 50 / cached_swing;
+    state_.clock_swing_increment[1] = increment * 50 / (100 - cached_swing);
   }
   if (data_.clock.midi_mode) {
     if (!state_.clock_pulse_duration) {
@@ -172,10 +328,12 @@ void SignalGenerator::RenderClock() {
   }
   LongWord clock_phase;
   clock_phase.value = state_.clock_phase;
-  uint32_t increment = state_.clock_phase_increment;
+  uint32_t increment = state_.clock_swing_increment[state_.clock_swing_half];
   for (uint8_t i = 0; i < kCvBlockSize; i++) {
     clock_phase.value += increment;
     if (clock_phase.value < increment) {
+      state_.clock_swing_half ^= 1;
+      increment = state_.clock_swing_increment[state_.clock_swing_half];
       RaiseClockPulse();
     }
     if (DecreaseClockPulse()) {
@@ -189,55 +347,221 @@ void SignalGenerator::RenderClock() {
 }
 
 /* static */
+bool SignalGenerator::NextGateStep() {
+  // Advances the Euclidean pattern, and returns true if a gate must be sent.
+  if (++state_.gate_step >= data_.gate_steps) {
+    state_.gate_step = 0;
+  }
+  bool active = data_.gate_fills >= data_.gate_steps ||
+      (static_cast<uint16_t>(state_.gate_step) * data_.gate_fills) %
+          data_.gate_steps < data_.gate_fills;
+  state_.gate_rng = state_.gate_rng * 1664525L + 1013904223L;
+  if (U8U8MulShift8(state_.gate_rng >> 24, 20) >= data_.gate_probability) {
+    active = false;
+  }
+  return active;
+}
+
+/* static */
+uint16_t SignalGenerator::GatePulseLength(uint32_t interval) {
+  // Length of a pulse, in CV samples, given the time between pulses.
+  uint16_t length = pgm_read_word(
+      lut_pulse_duration + data_.gate.pulse_duration);
+  if (!length) {
+    uint16_t ratio = pgm_read_word(
+        lut_pulse_ratio + data_.gate.pulse_duration);
+    if (interval > 100000) {
+      interval = 100000;
+    }
+    length = (interval * ratio) >> 16;
+    if (!length) {
+      length = 1;
+    }
+  }
+  return length;
+}
+
+/* static */
 void SignalGenerator::RenderGate() {
   LongWord gate_phase;
   gate_phase.value = state_.gate_phase;
+  uint32_t increment = state_.gate_phase_increment;
+  uint16_t cv_stepped = cv_stepped_;
+  uint16_t pulse = state_.gate_pulse;
   
   for (uint8_t i = 0; i < kCvBlockSize; ++i) {
     if (!data_.gate.midi_mode) {
-      gate_phase.value += state_.gate_phase_increment;
-      if (gate_phase.value < state_.gate_phase_increment) {
-        state_.gate_pulse = state_.gate_pulse_duration;
-      }
-      if (gate_phase.words[1] < state_.gate_pulse_ratio) {
-        cv_samples_[i] |= 0x4000;
+      if (data_.gate_source == GATE_SOURCE_PERIOD) {
+        gate_phase.value += increment;
+        if (gate_phase.value < increment) {
+          state_.gate_step_active = NextGateStep();
+          if (state_.gate_step_active) {
+            pulse = state_.gate_pulse_duration;
+          }
+        }
+        if (state_.gate_step_active &&
+            gate_phase.words[1] < state_.gate_pulse_ratio) {
+          cv_samples_[i] |= 0x4000;
+        }
+      } else if (data_.gate_source == GATE_SOURCE_CV_STEP) {
+        bool stepped = cv_stepped & 1;
+        cv_stepped >>= 1;
+        if (stepped && NextGateStep()) {
+          pulse = GatePulseLength(state_.cv_step_length);
+        }
       }
     } else if (data_.gate.midi_mode == GATE_MIDI_MODE_GATE) {
       if (note_stack_.size()) {
         cv_samples_[i] |= 0x4000;
       }
     }
-    if (state_.gate_pulse) {
+    if (state_.burst_remaining) {
+      state_.burst_phase += increment;
+      if (state_.burst_phase < increment) {
+        pulse = GatePulseLength(0xffffffff / increment);
+        --state_.burst_remaining;
+      }
+    }
+    if (pulse) {
       cv_samples_[i] |= 0x4000;
-      --state_.gate_pulse;
+      --pulse;
     }
   }
+  state_.gate_pulse = pulse;
   state_.gate_phase = gate_phase.value;
 }
 
-const prog_uint16_t cv_range_scale[] PROGMEM = { 667, 1333, 3333, 333, 667, 1667 };
-const prog_uint16_t cv_range_offset[] PROGMEM = { 2048, 2048, 2048, 1881, 1715, 1215 };
-const prog_uint16_t chromatic_scale[] PROGMEM = {
-    1715, 1687, 1659, 1631, 1604, 1576,
-    1548, 1520, 1492, 1465, 1437, 1409, 1381 };
+// Lowest voltage and span of each CV range, in 1/4096V:
+// +/-1V, +/-2V, +/-5V, 0-1V, 0-2V, 0-5V.
+const prog_int16_t cv_range_minimum[] PROGMEM = {
+    -4096, -8192, -20480, 0, 0, 0 };
+const prog_uint16_t cv_range_span[] PROGMEM = {
+    8192, 16384, 40960, 4096, 8192, 20480 };
+// Semitones of the major, natural minor and pentatonic scales.
+const prog_uint8_t major_scale[] PROGMEM = { 0, 2, 4, 5, 7, 9, 11 };
+const prog_uint8_t minor_scale[] PROGMEM = { 0, 2, 3, 5, 7, 8, 10 };
+const prog_uint8_t major_pentatonic[] PROGMEM = { 0, 2, 4, 7, 9 };
+const prog_uint8_t minor_pentatonic[] PROGMEM = { 0, 3, 5, 7, 10 };
+
+// 32768 * (1 - exp(-3 / (time * CV block rate))), so that the glide is 95%
+// complete after the given time.
+const prog_uint16_t glide_coefficient[] PROGMEM = {
+    31232, 25673, 14999, 8638, 4649, 1945,
+    988, 498, 200, 100, 50, 20 };
+
+// Maximum number of notes per second played by the scales, in 1/65536 of the
+// CV sample rate (9.8kHz): 8000 is 1200 notes per second. Going faster takes
+// too much CPU time. This slows down scales with more than 11 notes at a period
+// of 10ms, and more than 23 notes at 20ms.
+static const uint16_t kMaxCvStepRate = 8000;
+
+static const int16_t kCv1V = 1 * kCvLevelsPerVolt;
+static const int16_t kCv2V = 2 * kCvLevelsPerVolt;
+static const int16_t kCv3V = 3 * kCvLevelsPerVolt;
+
+// Maps a unipolar 16-bit value to the selected CV range.
+static inline int16_t ScaleToRange(
+    uint16_t value,
+    int16_t minimum,
+    uint16_t span) {
+  return static_cast<int16_t>(
+      static_cast<int32_t>(minimum) + U16U16MulShift16(value, span));
+}
+
+/* static */
+uint8_t SignalGenerator::NumCvSteps() {
+  // Number of steps in one period.
+  switch (data_.cv.mode) {
+    case CV_MODE_1_OCTAVE_ARP:
+    case CV_MODE_2_OCTAVE_ARP:
+      return 2;
+    case CV_MODE_CHROMATIC_SCALE_ARP:
+      return 12 * data_.cv_octaves + 1;
+    case CV_MODE_MAJOR_SCALE_ARP:
+    case CV_MODE_MINOR_SCALE_ARP:
+      return 7 * data_.cv_octaves + 1;
+    case CV_MODE_MAJOR_PENTATONIC_ARP:
+    case CV_MODE_MINOR_PENTATONIC_ARP:
+      return 5 * data_.cv_octaves + 1;
+    default:
+      return 1;
+  }
+}
+
+/* static */
+int16_t SignalGenerator::ScaleLevel(uint8_t step) {
+  // Level of a step of the arpeggios and scales.
+  uint8_t semitone = data_.cv_root;
+  const prog_uint8_t* scale = NULL;
+  uint8_t size = 7;
+  switch (data_.cv.mode) {
+    case CV_MODE_1_OCTAVE_ARP:
+      semitone += step ? 0 : 12;
+      break;
+    case CV_MODE_2_OCTAVE_ARP:
+      semitone += step ? 0 : 24;
+      break;
+    case CV_MODE_MAJOR_SCALE_ARP:
+      scale = major_scale;
+      break;
+    case CV_MODE_MINOR_SCALE_ARP:
+      scale = minor_scale;
+      break;
+    case CV_MODE_MAJOR_PENTATONIC_ARP:
+      scale = major_pentatonic;
+      size = 5;
+      break;
+    case CV_MODE_MINOR_PENTATONIC_ARP:
+      scale = minor_pentatonic;
+      size = 5;
+      break;
+    default:
+      semitone += step;
+      break;
+  }
+  if (scale) {
+    while (step >= size) {
+      step -= size;
+      semitone += 12;
+    }
+    semitone += pgm_read_byte(scale + step);
+  }
+  // 4096 / 12 levels per semitone, rounded.
+  return kCv1V + (static_cast<uint16_t>(semitone) * 1024 + 1) / 3;
+}
 
 /* static */
 void SignalGenerator::RenderCv() {
-  uint16_t scale = pgm_read_word(cv_range_scale + data_.cv.range);
-  uint16_t offset = pgm_read_word(cv_range_offset + data_.cv.range);
+  int16_t minimum = pgm_read_word(cv_range_minimum + data_.cv.range);
+  uint16_t span = pgm_read_word(cv_range_span + data_.cv.range);
   
-  if (data_.cv.midi_mode) {
+  cv_stepped_ = 0;
+  if (cv_calibration_mode_) {
+    // Hold the output at the calibrated voltage of the selected point.
+    uint16_t value = (cv_calibration_code_[data_.cv_calibration.point] + 4) >> 3;
+    for (uint8_t i = 0; i < kCvBlockSize; ++i) {
+      cv_samples_[i] = value;
+    }
+    return;
+  } else if (tuning_enabled_) {
+    for (uint8_t i = 0; i < kCvBlockSize; ++i) {
+      cv_levels_[i] = tuning_volts_ * kCvLevelsPerVolt;
+    }
+    CalibrateCv();
+    return;
+  } else if (data_.cv.midi_mode) {
     uint16_t value = 0;
+    int16_t level = 0;
     switch (data_.cv.midi_mode) {
       case CV_MIDI_MODE_NOTE:
         {
           if (note_stack_.size()) {
+            // 1V/octave, with C2 (note 36) at 0V, rounded to 1/4096V.
             int16_t note = note_stack_.most_recent_note().note;
-            value = 2048 - S16U16MulShift16((note - 36) << 8, 7111);
-            last_note_value_ = value;
-          } else {
-            value = last_note_value_;
+            int32_t x = static_cast<int32_t>(note - 36) * (kCvLevelsPerVolt / 4);
+            last_note_value_ = (x + (x >= 0 ? 1 : -1)) / 3;
           }
+          level = last_note_value_;
         }
         break;
       case CV_MIDI_MODE_VELOCITY:
@@ -255,68 +579,336 @@ void SignalGenerator::RenderCv() {
         break;
     }
     if (data_.cv.midi_mode != CV_MIDI_MODE_NOTE) {
-      value = S16U16MulShift16(32767 - value, scale) + offset;
+      level = ScaleToRange(value, minimum, span);
     }
     for (uint8_t i = 0; i < kCvBlockSize; ++i) {
-      cv_samples_[i] = value;
+      cv_levels_[i] = level;
     }
   } else {
+    uint8_t mode = data_.cv.mode;
+    bool is_lfo = mode <= CV_MODE_SINE_LFO;
+    bool is_scale = mode >= CV_MODE_1_OCTAVE_ARP &&
+        mode <= CV_MODE_MINOR_PENTATONIC_ARP;
+    uint8_t num_steps = NumCvSteps();
+    bool external = data_.cv_step_source == CV_STEP_SOURCE_GATE_IN;
+    bool trigger = false;
+    if (external && state_.cv_trigger) {
+      trigger = true;
+    }
+    state_.cv_trigger = 0;
+    
+    int16_t level = 0;
+    if (mode == CV_MODE_C1_NOTE) {
+      level = kCv1V;
+    } else if (mode == CV_MODE_C3_NOTE) {
+      level = kCv3V;
+    } else if (mode == CV_MODE_FIXED) {
+      // Held at the user-specified voltage, regardless of the range setting.
+      // 50mV steps = 204.8 levels, rounded to the nearest level.
+      int32_t x = static_cast<int32_t>(
+          static_cast<int16_t>(data_.cv_fixed_level) - 100) * kCvLevelsPerVolt;
+      level = (x + (x >= 0 ? 10 : -10)) / 20;
+    }
+    
+    // Keep the generator running, so that the sequence depends on when the
+    // random mode is enabled.
+    state_.cv_rng = state_.cv_rng * 1664525L + 1013904223L;
+    uint32_t increment = state_.cv_phase_increment;
+    if (is_scale) {
+      // Limit the note rate: the period is stretched when it has too many notes.
+      uint16_t steps_rate = static_cast<uint16_t>(increment >> 16) * num_steps;
+      if (steps_rate > kMaxCvStepRate) {
+        increment = static_cast<uint32_t>(kMaxCvStepRate / num_steps) << 16;
+      }
+    }
     LongWord cv_phase;
     cv_phase.value = state_.cv_phase;
     for (uint8_t i = 0; i < kCvBlockSize; ++i) {
-      cv_phase.value += state_.cv_phase_increment;
-      uint16_t value = cv_phase.words[1];
-      switch (data_.cv.mode) {
-        case CV_MODE_TRIANGLE_LFO:
-          value = (value & 0x8000) ? 65535 - (value << 1) : (value << 1);
-          break;
-        case CV_MODE_SQUARE_LFO:
-          value = (value & 0x8000) ? 0xffff : 0x000;
-          break;
-        case CV_MODE_RAMP_UP_LFO:
-          break;
-        case CV_MODE_RAMP_DOWN_LFO:
-          value = (~value);
-          break;
-        case CV_MODE_SINE_LFO:
-          {
-            uint8_t integral = cv_phase.bytes[3];
-            uint8_t fractional = cv_phase.bytes[2];
-            uint16_t a = pgm_read_word(lut_sine + integral);
-            uint16_t b = pgm_read_word(lut_sine + integral + 1);
-            value = a + S16U8MulShift8(b - a, fractional);
-          }
-          break;
-        case CV_MODE_1_OCTAVE_ARP:
-          {
-            value = (value & 0x8000) ? 1715 : 1381;
-          }
-          break;
-        case CV_MODE_2_OCTAVE_ARP:
-          {
-            value = (value & 0x8000) ? 1715 : 1048;
-          }
-          break;
-        case CV_MODE_CHROMATIC_SCALE_ARP:
-          {
-            uint8_t index = U8U8MulShift8(cv_phase.bytes[3], 13);
-            value = pgm_read_word(chromatic_scale + index);
-          }
-          break;
-        case CV_MODE_C1_NOTE:
-          value = 1715;
-          break;
-        case CV_MODE_C3_NOTE:
-          value = 1048;
-          break;
+      cv_phase.value += increment;
+      
+      // Detect the beginning of a step.
+      bool stepped;
+      uint8_t step = state_.cv_step;
+      if (external) {
+        stepped = trigger;
+        trigger = false;
+        if (stepped) {
+          ++step;
+        }
+        if (step >= num_steps) {
+          step = 0;
+        }
+      } else {
+        step = num_steps == 1 ?
+            0 : U16U16MulShift16(cv_phase.words[1], num_steps);
+        stepped = step != state_.cv_step ||
+            cv_phase.value < increment;
       }
-      if (data_.cv.mode < CV_MODE_1_OCTAVE_ARP) {
-        value = S16U16MulShift16(32767 - value, scale) + offset;
+      state_.cv_step = step;
+      if (stepped) {
+        cv_stepped_ |= 1 << i;
+        state_.cv_step_length = state_.cv_step_timer + i;
+        state_.cv_step_timer = -static_cast<int32_t>(i);
+        state_.cv_rng = state_.cv_rng * 1664525L + 1013904223L;
+        state_.cv_random_phase = state_.cv_rng;
+        state_.cv_held_phase = cv_phase.value;
       }
-      cv_samples_[i] = value;
+      
+      if (is_scale) {
+        if (stepped || i == 0) {
+          if (data_.cv_random) {
+            step = U16U16MulShift16(state_.cv_random_phase >> 16, num_steps);
+          }
+          level = ScaleLevel(step);
+        }
+      } else if (is_lfo) {
+        // Either the running LFO, or a random position, or the LFO sampled by
+        // the gate input.
+        LongWord position;
+        position.value = cv_phase.value;
+        if (data_.cv_random) {
+          position.value = state_.cv_random_phase;
+        } else if (external) {
+          position.value = state_.cv_held_phase;
+        }
+        uint16_t value = position.words[1];
+        switch (mode) {
+          case CV_MODE_TRIANGLE_LFO:
+            value = (value & 0x8000) ? 65535 - (value << 1) : (value << 1);
+            break;
+          case CV_MODE_SQUARE_LFO:
+            value = (value & 0x8000) ? 0xffff : 0x000;
+            break;
+          case CV_MODE_RAMP_UP_LFO:
+            break;
+          case CV_MODE_RAMP_DOWN_LFO:
+            value = (~value);
+            break;
+          case CV_MODE_SINE_LFO:
+            {
+              uint8_t integral = position.bytes[3];
+              uint8_t fractional = position.bytes[2];
+              uint16_t a = pgm_read_word(lut_sine + integral);
+              uint16_t b = pgm_read_word(lut_sine + integral + 1);
+              value = a + S16U8MulShift8(b - a, fractional);
+            }
+            break;
+        }
+        level = ScaleToRange(value, minimum, span);
+      }
+      cv_levels_[i] = level;
     }
-    state_.cv_phase = cv_phase.value;    
+    state_.cv_phase = cv_phase.value;
+    if (state_.cv_step_timer < 100000) {
+      state_.cv_step_timer += kCvBlockSize;
+    }
   }
+  ApplyGlide();
+  CalibrateCv();
+}
+
+/* static */
+void SignalGenerator::ApplyGlide() {
+  if (!data_.cv_glide) {
+    // Glide from the current voltage when it is enabled.
+    state_.cv_glide_level =
+        static_cast<int32_t>(cv_levels_[kCvBlockSize - 1]) << 14;
+    return;
+  }
+  // Computed once per block, with a linear ramp within the block.
+  uint16_t coefficient = pgm_read_word(glide_coefficient + data_.cv_glide - 1);
+  int32_t current = state_.cv_glide_level;
+  int16_t start = (current + (1 << 13)) >> 14;
+  int32_t target = static_cast<int32_t>(cv_levels_[kCvBlockSize - 1]) << 14;
+  // |delta| <= 51200, so the product is below 2^31.
+  int32_t delta = (target - current) >> 14;
+  current += (delta * static_cast<int32_t>(coefficient)) >> 1;
+  state_.cv_glide_level = current;
+  int16_t end = (current + (1 << 13)) >> 14;
+  int16_t step = ((static_cast<int32_t>(end) - start) *
+      (65536 / kCvBlockSize)) >> 16;
+  for (uint8_t i = 0; i < kCvBlockSize - 1; ++i) {
+    start += step;
+    cv_levels_[i] = start;
+  }
+  cv_levels_[kCvBlockSize - 1] = end;
+}
+
+/* static */
+void SignalGenerator::CalibrateCv() {
+  int16_t previous_level = 0;
+  for (uint8_t i = 0; i < kCvBlockSize; ++i) {
+    int16_t level = cv_levels_[i];
+    if (i && level == previous_level) {
+      cv_samples_[i] = cv_samples_[i - 1];
+      continue;
+    }
+    previous_level = level;
+    if (level < -kCvMaxLevel) {
+      level = -kCvMaxLevel;
+    } else if (level > kCvMaxLevel) {
+      level = kCvMaxLevel;
+    }
+    // Segment n goes from point n to point n + 1.
+    int8_t segment = (level >> kCvCalibrationSegmentShift) +
+        kCvCalibrationZeroPoint;
+    if (segment < 0) {
+      segment = 0;
+    } else if (segment > kCvCalibrationNumPoints - 2) {
+      segment = kCvCalibrationNumPoints - 2;
+    }
+    // Position within the segment, from 0 to 2^shift - 1. Outside of the
+    // -5V..+5V range, the first or last segment is extrapolated, so it can be
+    // out of bounds.
+    int16_t fractional = level - static_cast<int16_t>(
+        segment - kCvCalibrationZeroPoint) * (1 << kCvCalibrationSegmentShift);
+    int16_t a = cv_calibration_code_[segment];
+    int16_t b = cv_calibration_code_[segment + 1];
+    int16_t code_times_8;
+    if (fractional >= 0 && fractional < (1 << kCvCalibrationSegmentShift)) {
+      // Fast path, without 32-bit shifts.
+      code_times_8 = a + S16U16MulShift16(
+          b - a,
+          static_cast<uint16_t>(fractional) <<
+              (16 - kCvCalibrationSegmentShift));
+    } else {
+      code_times_8 = a +
+          ((static_cast<int32_t>(b - a) * fractional) >>
+              kCvCalibrationSegmentShift);
+    }
+    // The only rounding to a DAC code.
+    int16_t value = (code_times_8 + 4) >> 3;
+    if (value < 0) {
+      value = 0;
+    } else if (value > 4095) {
+      value = 4095;
+    }
+    cv_samples_[i] = value;
+  }
+}
+
+// 2^32 / (time * block rate), for 1s, 2s, 5s and 10s.
+const prog_uint32_t sweep_increment[] PROGMEM = {
+    4380867, 2190433, 876173, 438087 };
+
+/* static */
+void SignalGenerator::UpdateSweep() {
+  // Logarithmic sweep from 20Hz to 10kHz: moves from semitone 3.49 to 111.08
+  // (8.8 fixed point) of the table of notes, which starts after 9 fixed
+  // frequencies.
+  state_.audio_sweep_phase += pgm_read_dword(
+      sweep_increment + data_.audio_sweep - 1);
+  Word position;
+  position.value = 895 + U16U16MulShift16(
+      state_.audio_sweep_phase >> 16, 27541);
+  uint8_t index = position.bytes[1] + 9;
+  uint32_t a = pgm_read_dword(lut_audio_phase_increment + index);
+  uint32_t b = pgm_read_dword(lut_audio_phase_increment + index + 1);
+  state_.audio_phase_increment = a + ((b - a) >> 8) * position.bytes[0];
+  state_.audio_midi_note = pgm_read_word(lut_audio_midi_note + index);
+}
+
+// 65536 / (time * block rate), with a block rate of 20MHz / 510 / 40 = 980Hz.
+const prog_uint16_t envelope_increment[] PROGMEM = {
+    65535, 33423, 13369, 6685, 3342, 1337, 668, 334, 134, 67, 33, 13 };
+
+/* static */
+uint16_t SignalGenerator::EnvelopeLevel(uint16_t phase) {
+  // Decay curve, from 65520 to 0.
+  Word w;
+  w.value = phase;
+  uint16_t a = pgm_read_word(lut_envelope + w.bytes[1]);
+  uint16_t b = pgm_read_word(lut_envelope + w.bytes[1] + 1);
+  return (a + S16U8MulShift8(b - a, w.bytes[0])) << 4;
+}
+
+/* static */
+void SignalGenerator::UpdateAdEnvelope(bool trigger) {
+  // Called once per audio block. Computes the level reached at the end of the
+  // block.
+  uint16_t level = state_.ad_level;
+  if (trigger) {
+    // The attack restarts from the current level, to avoid clicks.
+    state_.ad_stage = AD_STAGE_ATTACK;
+  }
+  if (state_.ad_stage == AD_STAGE_ATTACK) {
+    // Linear attack.
+    uint16_t increment = pgm_read_word(envelope_increment + data_.audio_attack);
+    level += increment;
+    if (level < increment) {
+      level = 65535;
+    }
+    if (level == 65535) {
+      state_.ad_stage = AD_STAGE_DECAY;
+      state_.ad_decay_phase = 0;
+    }
+  } else if (state_.ad_stage == AD_STAGE_DECAY) {
+    // Same decay curve as the "trigger" mode.
+    uint16_t increment = pgm_read_word(envelope_increment + data_.audio_decay);
+    Word phase;
+    phase.value = state_.ad_decay_phase + increment;
+    if (phase.value < increment || phase.value == 65535) {
+      level = 0;
+      state_.ad_stage = AD_STAGE_IDLE;
+    } else {
+      level = EnvelopeLevel(phase.value);
+    }
+    state_.ad_decay_phase = phase.value;
+  }
+  state_.ad_level = level;
+}
+
+/* static */
+void SignalGenerator::PrepareAmplitude() {
+  // Called once per audio block. Prepares the amplitude ramp followed by the
+  // render functions: doing this for each sample takes too much time.
+  bool trigger = state_.trigger_count != 0;
+  if (trigger) {
+    state_.trigger_count = 0;
+    state_.audio_envelope_phase = 0;
+  }
+  bool noise = data_.audio.mode == AUDIO_MODE_NOISE;
+  // Amplitude at both ends of the block, as 12.4 fixed point.
+  uint16_t start;
+  uint16_t end;
+  if (data_.audio.envelope_mode == AUDIO_ENVELOPE_MODE_AD) {
+    start = state_.ad_level;
+    UpdateAdEnvelope(trigger);
+    end = state_.ad_level;
+    if (noise) {
+      // Noise is quieter.
+      start >>= 3;
+      end >>= 3;
+    }
+  } else if (data_.audio.envelope_mode == AUDIO_ENVELOPE_MODE_TRIGGER) {
+    uint16_t phase = state_.audio_envelope_phase;
+    start = EnvelopeLevel(phase);
+    phase += 4 * kAudioBlockSize;
+    if (phase < 4 * kAudioBlockSize) {
+      phase = 0xffff;
+    }
+    end = EnvelopeLevel(phase);
+    state_.audio_envelope_phase = phase;
+  } else {
+    bool on = true;
+    if (data_.audio.midi_mode == AUDIO_MIDI_MODE_ON ||
+        data_.audio.midi_mode == AUDIO_MIDI_MODE_GATE) {
+      on = note_stack_.size();
+    } else if (data_.audio.envelope_mode == AUDIO_ENVELOPE_MODE_GATE) {
+      on = state_.gate_state;
+    }
+    start = end = on ? (noise ? 512 << 4 : 4095 << 4) : 0;
+  }
+  if (data_.audio_level < 20) {
+    uint16_t gain = static_cast<uint16_t>(data_.audio_level) * 3276;
+    start = U16U16MulShift16(start, gain);
+    end = U16U16MulShift16(end, gain);
+  }
+  // 16.16 fixed point, updated every 4 samples.
+  state_.amplitude = static_cast<uint32_t>(start) << 12;
+  int32_t delta = static_cast<int32_t>(end) - start;
+  state_.amplitude_increment = delta ?
+      delta * 4096 / (kAudioBlockSize / 4) : 0;
 }
 
 /* static */
@@ -340,88 +932,53 @@ void SignalGenerator::RenderAudioBandLimited() {
   
   uint32_t phase = state_.audio_phase;
   uint32_t increment = state_.audio_phase_increment;
-  uint16_t envelope_phase = state_.audio_envelope_phase;
   uint8_t count = kAudioBlockSize;
   
-  if (state_.trigger_count) {
-    state_.trigger_count = 0;
-    envelope_phase = 0;
-  }
-  uint16_t amplitude = 4095;
-  if (data_.audio.envelope_mode == AUDIO_ENVELOPE_MODE_GATE
-      && !state_.gate_state) {
-    amplitude = 0;
-  }
-  if (data_.audio.midi_mode == AUDIO_MIDI_MODE_ON ||
-      data_.audio.midi_mode == AUDIO_MIDI_MODE_GATE) {
-    amplitude = note_stack_.size() ? 4095 : 0;
-  }
+  PrepareAmplitude();
+  LongWord amplitude_ramp;
+  amplitude_ramp.value = state_.amplitude;
+  int32_t amplitude_increment = state_.amplitude_increment;
+  uint16_t amplitude = amplitude_ramp.words[1];
   
   while (count--) {
     phase += increment;
     LongWord phi;
     phi.value = phase;
     
-    envelope_phase += 4;
-    if (envelope_phase < 4) {
-      envelope_phase = 0xffff;
+    if (!(count & 3)) {
+      amplitude_ramp.value += amplitude_increment;
+      amplitude = amplitude_ramp.words[1];
     }
     
     uint16_t sample = U8U8Mul(InterpolateSample(wave_1, phi.words[1]), gain_1);
     sample += U8U8Mul(InterpolateSample(wave_2, phi.words[1]), gain_2);
     
-    if (data_.audio.envelope_mode == AUDIO_ENVELOPE_MODE_TRIGGER) {
-      Word envelope_phi;
-      envelope_phi.value = envelope_phase;
-
-      uint16_t a = pgm_read_word(lut_envelope + envelope_phi.bytes[1]);
-      uint16_t b = pgm_read_word(lut_envelope + envelope_phi.bytes[1] + 1);
-      amplitude = a + S16U8MulShift8(b - a, envelope_phi.bytes[0]);
-    }
     audio_buffer_.Overwrite(2048 + S16U16MulShift16(sample + 32768, amplitude));
   }
   state_.audio_phase = phase;
-  state_.audio_envelope_phase = envelope_phase;
 }
 
 /* static */
 void SignalGenerator::RenderAudioNoise() {
   uint32_t phase = state_.audio_phase;
   uint8_t count = kAudioBlockSize;
-  uint16_t envelope_phase = state_.audio_envelope_phase;
   
-  if (state_.trigger_count) {
-    state_.trigger_count = 0;
-    envelope_phase = 0;
-  }
-  
-  uint16_t amplitude = 512;
-  if (data_.audio.envelope_mode == AUDIO_ENVELOPE_MODE_GATE
-      && !state_.gate_state) {
-    amplitude = 0;
-  }
-  if (data_.audio.midi_mode == AUDIO_MIDI_MODE_ON ||
-      data_.audio.midi_mode == AUDIO_MIDI_MODE_GATE) {
-    amplitude = note_stack_.size() ? 512 : 0;
-  }
+  PrepareAmplitude();
+  LongWord amplitude_ramp;
+  amplitude_ramp.value = state_.amplitude;
+  int32_t amplitude_increment = state_.amplitude_increment;
+  uint16_t amplitude = amplitude_ramp.words[1];
   
   while (count--) {
     phase = phase * 1664525L + 1013904223L;
-    envelope_phase += 4;
-    if (envelope_phase < 4) {
-      envelope_phase = 0xffff;
+    if (!(count & 3)) {
+      amplitude_ramp.value += amplitude_increment;
+      amplitude = amplitude_ramp.words[1];
     }
-    if (data_.audio.envelope_mode == AUDIO_ENVELOPE_MODE_TRIGGER) {
-      Word envelope_phi;
-      envelope_phi.value = envelope_phase;
-      uint16_t a = pgm_read_word(lut_envelope + envelope_phi.bytes[1]);
-      uint16_t b = pgm_read_word(lut_envelope + envelope_phi.bytes[1] + 1);
-      amplitude = a + S16U8MulShift8(b - a, envelope_phi.bytes[0]);
-    }
+    
     audio_buffer_.Overwrite(2048 + S16U16MulShift16(phase, amplitude));
   }
   state_.audio_phase = phase;
-  state_.audio_envelope_phase = envelope_phase;
 }
 
 /* static */
@@ -429,49 +986,30 @@ void SignalGenerator::RenderAudioSine() {
   uint32_t phase = state_.audio_phase;
   uint32_t increment = state_.audio_phase_increment;
   uint8_t count = kAudioBlockSize;
-  uint16_t envelope_phase = state_.audio_envelope_phase;
   
-  if (state_.trigger_count) {
-    state_.trigger_count = 0;
-    envelope_phase = 0;
-  }
-  
-  uint16_t amplitude = 4095;
-  if (data_.audio.envelope_mode == AUDIO_ENVELOPE_MODE_GATE
-      && !state_.gate_state) {
-    amplitude = 0;
-  }
-  if (data_.audio.midi_mode == AUDIO_MIDI_MODE_ON ||
-      data_.audio.midi_mode == AUDIO_MIDI_MODE_GATE) {
-    amplitude = note_stack_.size() ? 4095 : 0;
-  }
+  PrepareAmplitude();
+  LongWord amplitude_ramp;
+  amplitude_ramp.value = state_.amplitude;
+  int32_t amplitude_increment = state_.amplitude_increment;
+  uint16_t amplitude = amplitude_ramp.words[1];
   
   while (count--) {
     phase += increment;
     LongWord phi;
     phi.value = phase;
     
-    envelope_phase += 4;
-    if (envelope_phase < 4) {
-      envelope_phase = 0xffff;
+    if (!(count & 3)) {
+      amplitude_ramp.value += amplitude_increment;
+      amplitude = amplitude_ramp.words[1];
     }
     
     uint16_t a = pgm_read_word(lut_sine + phi.bytes[3]);
     uint16_t b = pgm_read_word(lut_sine + phi.bytes[3] + 1);
     uint16_t sample = a + S16U8MulShift8(b - a, phi.bytes[2]);
     
-    if (data_.audio.envelope_mode == AUDIO_ENVELOPE_MODE_TRIGGER) {
-      Word envelope_phi;
-      envelope_phi.value = envelope_phase;
-
-      a = pgm_read_word(lut_envelope + envelope_phi.bytes[1]);
-      b = pgm_read_word(lut_envelope + envelope_phi.bytes[1] + 1);
-      amplitude = a + S16U8MulShift8(b - a, envelope_phi.bytes[0]);
-    }
     audio_buffer_.Overwrite(2048 + S16U16MulShift16(sample + 32768, amplitude));
   }
   state_.audio_phase = phase;
-  state_.audio_envelope_phase = envelope_phase;
 }
 
 /* static */
@@ -479,6 +1017,11 @@ void SignalGenerator::NoteOn(uint8_t note, uint8_t velocity) {
   note_stack_.NoteOn(note, velocity);
   if (data_.gate.midi_mode == GATE_MIDI_MODE_TRIGGER) {
     state_.gate_pulse = state_.gate_pulse_duration;
+  }
+  if (data_.audio.envelope_mode == AUDIO_ENVELOPE_MODE_AD &&
+      (data_.audio.midi_mode == AUDIO_MIDI_MODE_GATE ||
+       data_.audio.midi_mode == AUDIO_MIDI_MODE_ON)) {
+    ++state_.trigger_count;
   }
 }
 

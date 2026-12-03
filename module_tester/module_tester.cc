@@ -13,6 +13,8 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
+#include <util/delay.h>
+
 #include "avrlib/boot.h"
 #include "avrlib/gpio.h"
 #include "avrlib/parallel_io.h"
@@ -25,8 +27,10 @@
 #include "module_tester/hardware_config.h"
 #include "module_tester/midi_dispatcher.h"
 #include "module_tester/pulse_counter.h"
+#include "module_tester/settings_storage.h"
 #include "module_tester/signal_generator.h"
 #include "module_tester/ui.h"
+#include "module_tester/vco_tuner.h"
 
 using namespace avrlib;
 using namespace module_tester;
@@ -79,21 +83,36 @@ volatile uint8_t num_overflows;
 ISR(TIMER1_CAPT_vect) {
   static uint16_t previous_time = 0;
   uint16_t current_time = ICR1;
+  uint8_t overflows = num_overflows;
+  if ((TIFR1 & _BV(TOV1)) && !(current_time & 0x8000)) {
+    // The timer overflowed before the capture, but the overflow interrupt has
+    // not been serviced yet.
+    ++overflows;
+    TIFR1 = _BV(TOV1);
+  }
   uint32_t interval = current_time + \
-      (static_cast<uint32_t>(num_overflows) << 16) - previous_time;
+      (static_cast<uint32_t>(overflows) << 16) - previous_time;
   previous_time = current_time;
   num_overflows = 0;
   frequency_counter.UpdateFrequencyMeasurement(interval);
 }
 
-ISR(TIMER1_OVF_vect, ISR_NOBLOCK) {
+ISR(TIMER1_OVF_vect) {
   ++num_overflows;
 }
 
 static uint32_t pulse_duration;
-static uint32_t pulse_period;
+static LongWord pulse_period;
 static uint8_t counter;
 static uint8_t gate_state;
+static uint8_t gate_output_state;
+
+// Kept out of the DAC interrupt so that it has fewer registers to save.
+static void __attribute__((noinline)) OnGateInputRise() {
+  pulse_counter.UpdatePulseMeasurement(pulse_duration, pulse_period.value);
+  pulse_counter.StopLatencyMeasurement();
+  signal_generator.Trigger();
+}
 
 // 39kHz audio output clock
 ISR(TIMER2_OVF_vect) {
@@ -109,14 +128,19 @@ ISR(TIMER2_OVF_vect) {
       uint8_t prescaler = signal_generator.clock_prescaler();
       if (midi_clock_ticks >= prescaler) {
         midi_clock_ticks -= prescaler;
-        signal_generator.RaiseClockPulse();
+        signal_generator.MidiClockPulse();
       }
       if (signal_generator.DecreaseClockPulse()) {
         cv_sample.bytes[1] |= 0x80;
       }
     }
     clock_output.set_value(cv_sample.bytes[1] & 0x80);
-    gate_output.set_value(cv_sample.bytes[1] & 0x40);
+    uint8_t new_gate_output = cv_sample.bytes[1] & 0x40;
+    gate_output.set_value(new_gate_output);
+    if (new_gate_output && !gate_output_state) {
+      pulse_counter.StartLatencyMeasurement();
+    }
+    gate_output_state = new_gate_output;
     dac_interface.Wait();
     dac_interface.Send(sample_12bits.bytes[0]);
     dac_interface.Strobe();
@@ -127,18 +151,22 @@ ISR(TIMER2_OVF_vect) {
   uint8_t new_gate_state = !gate_input.value();
   ui.set_gate(new_gate_state);
   if (gate_state && !new_gate_state) {
-    pulse_duration = pulse_period;
+    pulse_duration = pulse_period.value;
   }
-  if (new_gate_state && !gate_state) {
-    pulse_counter.UpdatePulseMeasurement(pulse_duration, pulse_period);
-    signal_generator.Trigger();
-    pulse_period = 0;
-  }
+  bool gate_rise = new_gate_state && !gate_state;
   gate_state = new_gate_state;
   signal_generator.set_gate_state(new_gate_state);
   dac_interface.Wait();
   dac_interface.Overwrite(sample_12bits.bytes[0]);
-  ++pulse_period;
+  if (gate_rise) {
+    OnGateInputRise();
+    pulse_period.value = 0;
+  }
+  pulse_counter.TickLatencyMeasurement();
+  // 32-bit increment, usually limited to the low word.
+  if (++pulse_period.words[0] == 0) {
+    ++pulse_period.words[1];
+  }
   ++counter;
   dac_interface.Wait();
 }
@@ -155,6 +183,13 @@ inline void Init() {
   signal_generator.Init();
   frequency_counter.Init();
   pulse_counter.Init();
+  // Hold the encoder down at power-on to start with the default settings.
+  EncoderClickLine::set_mode(DIGITAL_INPUT);
+  EncoderClickLine::High();
+  _delay_ms(5);
+  if (EncoderClickLine::value()) {
+    settings_storage.Load();
+  }
   ui.Init();
   
   sys_timer.set_prescaler(2);
@@ -187,6 +222,8 @@ int main(void) {
     
     // Handle UI events
     ui.DoEvents();
+    vco_tuner.Tick();
+    settings_storage.Tick();
     
     // Process MIDI events
     while (midi_in_buffer.readable()) {

@@ -23,6 +23,7 @@
 #include <math.h>
 
 #include <avr/pgmspace.h>
+#include <util/atomic.h>
 
 #include "avrlib/string.h"
 
@@ -52,7 +53,17 @@ uint32_t PulseCounter::current_period_;
 uint16_t PulseCounter::current_num_measurements_;
 
 /* static */
+uint16_t PulseCounter::latency_;
+
+/* static */
+uint16_t PulseCounter::latency_timer_;
+
+/* static */
+bool PulseCounter::latency_running_;
+
+/* static */
 void PulseCounter::Init() {
+  latency_ = kNoLatency;
   data_.unit = PULSE_COUNTER_UNIT_HZ;
   data_.duration_unit = PULSE_COUNTER_DURATION_UNIT_DUTY_CYCLE;
 }
@@ -112,6 +123,21 @@ void PulseCounter::PrintDuration(char* buffer, uint8_t width) {
       ratio = 0.0f;
     }
     sprintf(buffer, "duty%.2f%%", ratio);
+  }
+  avrlib::AlignRight(buffer + 4, width - 4);
+}
+
+/* static */
+void PulseCounter::PrintLatency(char* buffer, uint8_t width) {
+  uint16_t latency;
+  ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+    latency = latency_;
+  }
+  if (latency == kNoLatency) {
+    sprintf(buffer, "lat.----");
+  } else {
+    sprintf(buffer, "lat.%.2fms",
+        (1000.0f * 510.0f / F_CPU) * static_cast<float>(latency));
   }
   avrlib::AlignRight(buffer + 4, width - 4);
 }

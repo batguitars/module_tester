@@ -14,10 +14,10 @@
 include module_tester/makefile
 
 FIRMWARE      = $(BUILD_DIR)module_tester.hex
-BOOTLOADER    = $(BUILD_ROOT)module_tester_bootloader/module_tester_bootloader.hex
+BOOTLOADER    = $(BUILD_ROOT)module_tester_bootloader_$(CHIP)/module_tester_bootloader.hex
 
 bootstrap_all:	$(FIRMWARE) $(BOOTLOADER)
-		make -f bootloader/makefile fuses
+		$(MAKE) -f bootloader/makefile CHIP=$(CHIP) fuses
 		$(AVRDUDE) -B 1 $(AVRDUDE_COM_OPTS) $(AVRDUDE_ISP_OPTS) \
 			-U flash:w:$(FIRMWARE):i -U flash:w:$(BOOTLOADER):i \
 			-U lock:w:0x2f:m

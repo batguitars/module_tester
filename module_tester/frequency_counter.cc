@@ -23,6 +23,7 @@
 #include <math.h>
 
 #include <avr/pgmspace.h>
+#include <util/atomic.h>
 
 #include "avrlib/string.h"
 
@@ -113,6 +114,31 @@ void FrequencyCounter::Print(char* buffer, uint8_t width) {
     sprintf(buffer, "int.%d", note_interval_);
   }
   avrlib::AlignRight(buffer + 4, width - 4);
+}
+
+/* static */
+void FrequencyCounter::Restart() {
+  ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+    interval_ = 0;
+    num_measurements_ = 0;
+    current_interval_ = 0;
+    current_num_measurements_ = 0;
+  }
+}
+
+/* static */
+float FrequencyCounter::Frequency() {
+  uint32_t interval;
+  uint16_t num_measurements;
+  ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+    interval = current_interval_;
+    num_measurements = current_num_measurements_;
+  }
+  if (!interval || !num_measurements) {
+    return 0.0f;
+  }
+  return F_CPU * static_cast<float>(num_measurements) /
+      static_cast<float>(interval);
 }
 
 /*extern */
