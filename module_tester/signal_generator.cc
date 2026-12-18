@@ -44,6 +44,12 @@ uint16_t SignalGenerator::cv_samples_[kCvBlockSize];
 int16_t SignalGenerator::cv_levels_[kCvBlockSize];
 
 /* static */
+int16_t SignalGenerator::cv_dither_level_;
+
+/* static */
+uint8_t SignalGenerator::cv_dither_error_;
+
+/* static */
 avrlib::RingBuffer<AudioBufferSpecs> SignalGenerator::audio_buffer_;
 
 /* static */
@@ -666,9 +672,9 @@ void SignalGenerator::RenderCv() {
   cv_stepped_ = 0;
   if (cv_calibration_mode_) {
     // Hold the output at the calibrated voltage of the selected point.
-    uint16_t value = (cv_calibration_code_[data_.cv_calibration.point] + 4) >> 3;
+    int16_t code_times_8 = cv_calibration_code_[data_.cv_calibration.point];
     for (uint8_t i = 0; i < kCvBlockSize; ++i) {
-      cv_samples_[i] = value;
+      cv_samples_[i] = DitherCvCode(code_times_8);
     }
     return;
   } else if (tuning_enabled_) {
@@ -868,14 +874,17 @@ void SignalGenerator::ApplyGlide() {
 
 /* static */
 void SignalGenerator::CalibrateCv() {
-  int16_t previous_level = 0;
+  int16_t code_times_8 = 0;
   for (uint8_t i = 0; i < kCvBlockSize; ++i) {
     int16_t level = cv_levels_[i];
-    if (i && level == previous_level) {
-      cv_samples_[i] = cv_samples_[i - 1];
+    if (level != cv_dither_level_) {
+      // A new voltage: its first sample is rounded to the nearest code.
+      cv_dither_level_ = level;
+      cv_dither_error_ = 4;
+    } else if (i) {
+      cv_samples_[i] = DitherCvCode(code_times_8);
       continue;
     }
-    previous_level = level;
     if (level < -kCvMaxLevel) {
       level = -kCvMaxLevel;
     } else if (level > kCvMaxLevel) {
@@ -896,7 +905,6 @@ void SignalGenerator::CalibrateCv() {
         segment - kCvCalibrationZeroPoint) * (1 << kCvCalibrationSegmentShift);
     int16_t a = cv_calibration_code_[segment];
     int16_t b = cv_calibration_code_[segment + 1];
-    int16_t code_times_8;
     if (fractional >= 0 && fractional < (1 << kCvCalibrationSegmentShift)) {
       // Fast path, without 32-bit shifts.
       code_times_8 = a + S16U16MulShift16(
@@ -908,15 +916,26 @@ void SignalGenerator::CalibrateCv() {
           ((static_cast<int32_t>(b - a) * fractional) >>
               kCvCalibrationSegmentShift);
     }
-    // The only rounding to a DAC code.
-    int16_t value = (code_times_8 + 4) >> 3;
-    if (value < 0) {
-      value = 0;
-    } else if (value > 4095) {
-      value = 4095;
-    }
-    cv_samples_[i] = value;
+    cv_samples_[i] = DitherCvCode(code_times_8);
   }
+}
+
+// The only rounding to a DAC code. While the voltage is held, the remainder
+// (in 1/8 codes) is carried to the next sample, so the output alternates
+// between the two nearest codes and averages to the exact value over 8 CV
+// samples (0.8ms): the ripple is 1 code (3mV), at 1.2kHz or above. When the
+// voltage changes, the remainder starts again at 1/2 code, as plain rounding.
+/* static */
+uint16_t SignalGenerator::DitherCvCode(int16_t code_times_8) {
+  int16_t x = code_times_8 + cv_dither_error_;
+  cv_dither_error_ = x & 7;
+  int16_t value = x >> 3;
+  if (value < 0) {
+    value = 0;
+  } else if (value > 4095) {
+    value = 4095;
+  }
+  return value;
 }
 
 // 2^32 / (time * block rate), for 1s, 2s, 5s and 10s.

@@ -535,6 +535,7 @@ class SignalGenerator {
   static const prog_uint8_t* ScaleTable(uint8_t* size);
   static int16_t QuantizeNote(uint8_t note);
   static void ApplyGlide();
+  static uint16_t DitherCvCode(int16_t code_times_8);
   static void RenderAudioBandLimited();
   static void RenderAudioSine();
   static void RenderAudioNoise();
@@ -543,6 +544,10 @@ class SignalGenerator {
   // Requested CV, in 1/4096V (see kCvLevelsPerVolt), before calibration.
   static int16_t cv_levels_[kCvBlockSize];
   static int16_t last_note_value_;
+  // Dither of the CV output: level of the last sample, and remainder of its
+  // rounding to a DAC code, in 1/8 codes.
+  static int16_t cv_dither_level_;
+  static uint8_t cv_dither_error_;
   
   static SignalGeneratorSettings data_;
   static SignalGeneratorState state_;

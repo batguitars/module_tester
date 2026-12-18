@@ -101,6 +101,12 @@ Used when `source` is `period` or `cv step`.
 
 ## CV output
 
+The DAC has 3mV steps (3.6 cents at 1V/octave). A voltage that is held, such as a note
+or `fixed`, alternates between the two nearest steps, so that it averages to the exact
+voltage, to 0.4mV (0.45 cents). This adds a ripple of up to 3mV at 1.2kHz or more:
+a VCO doesn't hear it, a voltmeter averages it, and a scope shows it. Moving voltages
+(LFOs, glides) are rounded to the nearest step.
+
 ### CV
 
 | Line | Function |
@@ -200,8 +206,8 @@ outputs, until it is below 12kHz (8kHz).
 Connect CV out to the 1V/octave input of the VCO, and the VCO to audio in. **Click**
 on `tune`. The tuner measures 9 notes from 0V to 4V, again and again (about 5s each
 time), using the note at 2V as the reference. It is not necessary to tune the VCO.
-Calibrate the CV output first: CV steps are 3.6 cents, so each note can be off by
-about 2 cents.
+Calibrate the CV output first: each note is then within about 1 cent, mostly because
+the trims are in whole DAC steps.
 
 A self-oscillating filter can be measured in the same way: connect CV out to its V/oct
 input and its output to audio in, and turn the resonance up until it oscillates.
