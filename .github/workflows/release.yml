@@ -1,0 +1,48 @@
+# Publishes a release when a version tag is pushed: "git tag v1.1", then
+# "git push origin v1.1". A tag with a dash, like v1.1-rc1, is a pre-release.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: firmware
+          path: dist
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          (cd dist && sha256sum --check SHA256SUMS)
+          cat > notes.md <<'EOF'
+          Choose the file for the chip on your module: `atmega644` or `atmega644p`.
+
+          To update a module with an ISP programmer (change `-p` to `m644p` for a 644P):
+
+              avrdude -p m644 -c avrispmkII -P usb -B 4 -U flash:w:module_tester_atmega644.hex:i
+
+          This erases the MIDI bootloader, if there is one. The calibration, the settings and the presets are kept if the fuses are those of the makefile. See `MANUAL.md` for all the functions.
+          EOF
+          options=()
+          if [[ "$TAG" == *-* ]]; then
+            options+=(--prerelease)
+          fi
+          gh release create "$TAG" dist/* --verify-tag --title "$TAG" \
+              --notes-file notes.md --generate-notes "${options[@]}"

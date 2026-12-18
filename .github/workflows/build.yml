@@ -1,0 +1,68 @@
+# Runs the tests and builds the firmware for both chips.
+name: Build
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    # A fixed version of Debian, so that the compiler doesn't change.
+    container: debian:13
+    defaults:
+      run:
+        shell: bash
+    env:
+      AVRLIB_TOOLS_PATH: /usr/bin/
+    steps:
+      - name: Install the compilers
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+              ca-certificates git make g++ gcc-avr binutils-avr avr-libc
+
+      - uses: actions/checkout@v7
+
+      - name: Get avrlib
+        run: |
+          git config --global --add safe.directory '*'
+          git config --global url.https://github.com/.insteadOf git@github.com:
+          git submodule update --init avrlib
+
+      - name: Run the tests
+        run: make -f tests/makefile
+
+      - name: Build the firmware and the bootloader
+        run: |
+          for chip in 644 644p; do
+            make CHIP=$chip
+            make -f bootloader/makefile CHIP=$chip
+          done
+
+      - name: Check the size
+        run: tests/check_size.sh build/module_tester_644*/module_tester.elf
+
+      - name: Collect the files
+        run: |
+          mkdir dist
+          for chip in 644 644p; do
+            cp build/module_tester_$chip/module_tester.hex \
+                dist/module_tester_atmega$chip.hex
+            cp build/module_tester_bootloader_$chip/module_tester_bootloader.hex \
+                dist/module_tester_bootloader_atmega$chip.hex
+          done
+          cp MANUAL.md dist/
+          cd dist
+          sha256sum * | tee SHA256SUMS
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: firmware
+          path: dist/
+          if-no-files-found: error

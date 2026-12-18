@@ -22,3 +22,17 @@ its own directory in `build/`.
 To build the code and flash a blank chip (add `CHIP=644p` for a 644P):
 
     make -f module_tester/makefile bootstrap
+
+## Tests and releases
+
+The tests of the CV output run on a PC, without the module:
+
+    make -f tests/makefile
+
+GitHub runs them and builds the firmware for both chips on each push. To publish a
+release with the `.hex` files, push a version tag:
+
+    git tag v1.1
+    git push origin v1.1
+
+A tag with a dash, like `v1.1-rc1`, is marked as a pre-release.
