@@ -92,6 +92,12 @@ int16_t SignalGenerator::last_note_value_;
 NoteStack<10> SignalGenerator::note_stack_;
 
 /* extern */
+/* static */
+int16_t SignalGenerator::cv_calibration_base_[kCvCalibrationNumPoints];
+
+/* static */
+int8_t SignalGenerator::dac_correction_;
+
 SignalGenerator signal_generator;
 
 typedef SignalGeneratorSettings PROGMEM prog_SignalGeneratorSettings;
@@ -187,6 +193,58 @@ void SignalGenerator::UpdateCalibrationCode(uint8_t point) {
       cv_calibration_trim_[point];
 }
 
+// Position of a code in the periodic error of the DAC: a triangle with a period
+// of 128 codes, from 256 at multiples of 128 codes to 0 halfway.
+static inline int16_t DacTriangle(int16_t code_times_8) {
+  int16_t x = (code_times_8 & 1023) - 512;
+  return (x < 0 ? -x : x) >> 1;
+}
+
+// The part of the trim which is needed for the periodic error of the DAC.
+/* static */
+inline int16_t SignalGenerator::DacCorrection(int16_t code_times_8) {
+  return (dac_correction_ * DacTriangle(code_times_8)) >> 8;
+}
+
+// The DAC has an error which repeats every 128 codes (0.38V). This is too fast
+// for a straight line between two calibration points: it was measured to be
+// 11.5mV off, halfway. So the size of this error is estimated from the trims,
+// and only the rest of the calibration, which is smooth, is interpolated.
+//
+// This is a least squares fit on the difference between each trim and its
+// neighbours, in which the gain and the offset cancel out.
+/* static */
+void SignalGenerator::UpdateDacCorrection() {
+  static const int16_t kMaxCorrection = 100;
+  int32_t xy = 0;
+  int32_t xx = 0;
+  for (uint8_t i = 1; i < kCvCalibrationNumPoints - 1; ++i) {
+    int16_t x = 2 * DacTriangle(cv_calibration_code_[i]) -
+        DacTriangle(cv_calibration_code_[i - 1]) -
+        DacTriangle(cv_calibration_code_[i + 1]);
+    int16_t y = 2 * cv_calibration_trim_[i] -
+        cv_calibration_trim_[i - 1] - cv_calibration_trim_[i + 1];
+    xy += static_cast<int32_t>(x) * y;
+    xx += static_cast<int32_t>(x) * x;
+  }
+  xx >>= 8;
+  int32_t correction = 0;
+  // Not reliable when the calibration is not finished.
+  if (xx && NumUntrimmedPoints() <= kCvCalibrationNumPoints / 4) {
+    correction = xy / xx;
+    if (correction > kMaxCorrection) {
+      correction = kMaxCorrection;
+    } else if (correction < -kMaxCorrection) {
+      correction = -kMaxCorrection;
+    }
+  }
+  dac_correction_ = correction;
+  for (uint8_t i = 0; i < kCvCalibrationNumPoints; ++i) {
+    cv_calibration_base_[i] = cv_calibration_code_[i] +
+        DacCorrection(cv_calibration_code_[i]);
+  }
+}
+
 /* static */
 void SignalGenerator::LoadCalibration() {
   CvCalibrationStorage storage;
@@ -214,10 +272,12 @@ void SignalGenerator::LoadCalibration() {
     cv_calibration_trim_[i] = valid ? storage.trim[i] : 0;
     UpdateCalibrationCode(i);
   }
+  UpdateDacCorrection();
 }
 
 /* static */
 void SignalGenerator::SaveCalibration() {
+  UpdateDacCorrection();
   calibration_write_index_ = 0;
 }
 
@@ -933,8 +993,8 @@ void SignalGenerator::CalibrateCv() {
     // out of bounds.
     int16_t fractional = level - static_cast<int16_t>(
         segment - kCvCalibrationZeroPoint) * (1 << kCvCalibrationSegmentShift);
-    int16_t a = cv_calibration_code_[segment];
-    int16_t b = cv_calibration_code_[segment + 1];
+    int16_t a = cv_calibration_base_[segment];
+    int16_t b = cv_calibration_base_[segment + 1];
     if (fractional >= 0 && fractional < (1 << kCvCalibrationSegmentShift)) {
       // Fast path, without 32-bit shifts.
       code_times_8 = a + S16U16MulShift16(
@@ -946,6 +1006,11 @@ void SignalGenerator::CalibrateCv() {
           ((static_cast<int32_t>(b - a) * fractional) >>
               kCvCalibrationSegmentShift);
     }
+    // The correction depends on the corrected code. It changes by 1 code in 10
+    // at most, so the second pass is within about 1/8 code.
+    int16_t base = code_times_8;
+    code_times_8 = base - DacCorrection(base);
+    code_times_8 = base - DacCorrection(code_times_8);
     cv_samples_[i] = DitherCvCode(code_times_8);
   }
 }

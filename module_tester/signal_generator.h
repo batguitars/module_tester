@@ -534,6 +534,8 @@ class SignalGenerator {
   static void RenderTest();
   static void CalibrateCv();
   static void UpdateCalibrationCode(uint8_t point);
+  static void UpdateDacCorrection();
+  static int16_t DacCorrection(int16_t code_times_8);
   
   static void UpdateAdEnvelope(bool trigger);
   static uint16_t EnvelopeLevel(uint16_t phase);
@@ -580,6 +582,10 @@ class SignalGenerator {
   static int16_t cv_calibration_trim_[kCvCalibrationNumPoints];
   // Calibrated DAC code for each point, in 1/8 DAC codes.
   static int16_t cv_calibration_code_[kCvCalibrationNumPoints];
+  // The same, without the periodic error of the DAC: this is interpolated.
+  static int16_t cv_calibration_base_[kCvCalibrationNumPoints];
+  // Size of the periodic error of the DAC, peak to peak, in 1/8 DAC codes.
+  static int8_t dac_correction_;
   
   static const AudioRenderFn fn_table_[];
   

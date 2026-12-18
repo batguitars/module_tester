@@ -171,6 +171,12 @@ A calibration made with an older firmware (in whole DAC steps) is kept, and conv
 when the module starts. Older firmware still finds that calibration, but not the
 finer trims.
 
+The DAC also has an error which repeats every 128 steps (0.38V), so the trims of
+neighbouring points can differ by 10mV or more. The firmware estimates the size of this
+error from the trims, and corrects it between the points. This needs a complete
+calibration: it is off when more than 10 points have a trim of 0. The size is updated
+when a trim is saved.
+
 ## Audio output
 
 ### AUDIO
@@ -212,8 +218,9 @@ outputs, until it is below 12kHz (8kHz).
 Connect CV out to the 1V/octave input of the VCO, and the VCO to audio in. **Click**
 on `tune`. The tuner measures 9 notes from 0V to 4V, again and again (about 5s each
 time), using the note at 2V as the reference. It is not necessary to tune the VCO.
-Calibrate the CV output first: each note is then within about half a cent, depending
-on the voltmeter.
+Calibrate the CV output first. The notes are 0.5V apart (0V, 0.5V, 1V...), at
+calibration points: each is then within about half a cent, depending on the voltmeter.
+Voltages between the calibration points are less accurate (a few mV).
 
 A self-oscillating filter can be measured in the same way: connect CV out to its V/oct
 input and its output to audio in, and turn the resonance up until it oscillates.
