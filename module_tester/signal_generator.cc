@@ -80,7 +80,7 @@ uint8_t SignalGenerator::tuning_half_volts_;
 uint16_t SignalGenerator::cv_stepped_;
 
 /* static */
-uint8_t SignalGenerator::cv_calibration_trim_[kCvCalibrationNumPoints];
+int16_t SignalGenerator::cv_calibration_trim_[kCvCalibrationNumPoints];
 
 /* static */
 int16_t SignalGenerator::cv_calibration_code_[kCvCalibrationNumPoints];
@@ -113,23 +113,40 @@ const prog_SignalGeneratorSettings init_settings PROGMEM = {
 
 // CV calibration data, stored in the internal EEPROM.
 // The magic number identifies the format of the table, so that data stored
-// in another format is not misinterpreted: 0xca was the old 2-point
-// (offset/scale) calibration; 0xcb is the 0.5V table (unchanged, so that
-// existing 0.5V calibrations still load), 0xcc the 0.25V one and 0xcd the
-// 1.0V one.
+// in another format is not misinterpreted.
+//
+// The old table, at address 0, has whole-code trims offset by 128: 0xca was
+// the old 2-point (offset/scale) calibration; 0xcb is the 0.5V table, 0xcc
+// the 0.25V one and 0xcd the 1.0V one. It is still read, when there is no
+// new table, but never written, so that older firmware still finds it.
+//
+// The new table, at address 448 (after the settings, presets and page), has
+// 16-bit trims in 1/8 codes: 0xdb, 0xdc and 0xdd for 0.5V, 0.25V and 1.0V.
 #if CV_CALIBRATION_STEP_MV == 250
-static const uint8_t kCalibrationMagic = 0xcc;
+static const uint8_t kOldCalibrationMagic = 0xcc;
+static const uint8_t kCalibrationMagic = 0xdc;
 #elif CV_CALIBRATION_STEP_MV == 500
-static const uint8_t kCalibrationMagic = 0xcb;
+static const uint8_t kOldCalibrationMagic = 0xcb;
+static const uint8_t kCalibrationMagic = 0xdb;
 #else
-static const uint8_t kCalibrationMagic = 0xcd;
+static const uint8_t kOldCalibrationMagic = 0xcd;
+static const uint8_t kCalibrationMagic = 0xdd;
 #endif
-static uint8_t* const kCalibrationEepromAddress = (uint8_t*)(0);
+static uint8_t* const kOldCalibrationEepromAddress = (uint8_t*)(0);
+static uint8_t* const kCalibrationEepromAddress = (uint8_t*)(448);
 
-struct CvCalibrationStorage {
+struct OldCvCalibrationStorage {
   uint8_t magic;
   uint8_t trim[kCvCalibrationNumPoints];
 };
+
+struct CvCalibrationStorage {
+  uint8_t magic;
+  int16_t trim[kCvCalibrationNumPoints];
+};
+
+// In 1/8 codes: +/-127 codes (+/-381mV), as with the old 8-bit trims.
+static const int16_t kCvMaxTrim = 127 * 8;
 
 // The CV sources compute the requested voltage exactly, in 1/4096V (0.24mV)
 // "levels", and it is only rounded to a DAC code once, after calibration.
@@ -161,13 +178,13 @@ void SignalGenerator::UpdateCalibrationCode(uint8_t point) {
   // Nominal code, in 1/8 DAC codes: 2048 - (point - zero) * step * 333.33,
   // so (point - zero) * step_mV * 8 / 3 eighths of a code from 0V, rounded
   // to the nearest 1/8 code. The output is inverted: a positive trim lowers
-  // the code.
+  // the code. The trim is in 1/8 codes too.
   int32_t offset = static_cast<int32_t>(
       static_cast<int8_t>(point) - kCvCalibrationZeroPoint) *
       (CV_CALIBRATION_STEP_MV * 8);
   offset = (offset + (offset >= 0 ? 1 : -1)) / 3;
   cv_calibration_code_[point] = kCvZeroCodeTimes8 - offset -
-      8 * (static_cast<int16_t>(cv_calibration_trim_[point]) - 128);
+      cv_calibration_trim_[point];
 }
 
 /* static */
@@ -176,15 +193,27 @@ void SignalGenerator::LoadCalibration() {
   eeprom_read_block(&storage, kCalibrationEepromAddress, sizeof(storage));
   bool valid = storage.magic == kCalibrationMagic;
   for (uint8_t i = 0; i < kCvCalibrationNumPoints; ++i) {
-    if (storage.trim[i] == 0) {
+    if (storage.trim[i] < -kCvMaxTrim || storage.trim[i] > kCvMaxTrim) {
       valid = false;
     }
   }
+  if (!valid) {
+    // Converts the old table, if there is one. It is saved in the new format
+    // with the next change.
+    OldCvCalibrationStorage old;
+    eeprom_read_block(&old, kOldCalibrationEepromAddress, sizeof(old));
+    valid = old.magic == kOldCalibrationMagic;
+    for (uint8_t i = 0; i < kCvCalibrationNumPoints; ++i) {
+      if (old.trim[i] == 0) {
+        valid = false;
+      }
+      storage.trim[i] = 8 * (static_cast<int16_t>(old.trim[i]) - 128);
+    }
+  }
   for (uint8_t i = 0; i < kCvCalibrationNumPoints; ++i) {
-    cv_calibration_trim_[i] = valid ? storage.trim[i] : 128;
+    cv_calibration_trim_[i] = valid ? storage.trim[i] : 0;
     UpdateCalibrationCode(i);
   }
-  data_.cv_calibration.trim = cv_calibration_trim_[data_.cv_calibration.point];
 }
 
 /* static */
@@ -194,17 +223,18 @@ void SignalGenerator::SaveCalibration() {
 
 /* static */
 void SignalGenerator::TickCalibrationSave() {
-  if (calibration_write_index_ > kCvCalibrationNumPoints ||
-      !eeprom_is_ready()) {
+  static const uint8_t kNumTrimBytes = sizeof(cv_calibration_trim_);
+  if (calibration_write_index_ > kNumTrimBytes || !eeprom_is_ready()) {
     return;
   }
-  // The magic number is at address 0, followed by the trims. It is written
-  // last, so that an incomplete first table is not valid.
+  // The magic number comes first, followed by the trims. It is written last,
+  // so that an incomplete first table is not valid.
   uint8_t i = calibration_write_index_++;
   // Only writes the bytes which have changed.
-  if (i < kCvCalibrationNumPoints) {
+  if (i < kNumTrimBytes) {
     eeprom_update_byte(
-        kCalibrationEepromAddress + 1 + i, cv_calibration_trim_[i]);
+        kCalibrationEepromAddress + 1 + i,
+        reinterpret_cast<const uint8_t*>(cv_calibration_trim_)[i]);
   } else {
     eeprom_update_byte(kCalibrationEepromAddress, kCalibrationMagic);
   }
@@ -214,7 +244,7 @@ void SignalGenerator::TickCalibrationSave() {
 uint8_t SignalGenerator::NumUntrimmedPoints() {
   uint8_t n = 0;
   for (uint8_t i = 0; i < kCvCalibrationNumPoints; ++i) {
-    if (cv_calibration_trim_[i] == 128) {
+    if (cv_calibration_trim_[i] == 0) {
       ++n;
     }
   }
@@ -224,27 +254,27 @@ uint8_t SignalGenerator::NumUntrimmedPoints() {
 /* static */
 void SignalGenerator::ResetSettings() {
   memcpy_P(&data_, &init_settings, sizeof(SignalGeneratorSettings));
-  data_.cv_calibration.trim = cv_calibration_trim_[data_.cv_calibration.point];
   AllNotesOff();
 }
 
 /* static */
 void SignalGenerator::SyncCalibration() {
-  // The "trim" parameter edited by the UI is a window on the calibration
-  // table: when the selected point changes, it is loaded with the trim of the
-  // new point; when it is edited, the change is copied back to the table.
-  static uint8_t synced_point = 0xff;
+  if (data_.cv_calibration.point >= kCvCalibrationNumPoints) {
+    data_.cv_calibration.point = kCvCalibrationNumPoints - 1;
+  }
+}
+
+/* static */
+void SignalGenerator::set_calibration_trim(int16_t trim) {
+  SyncCalibration();
   uint8_t point = data_.cv_calibration.point;
-  if (point >= kCvCalibrationNumPoints) {
-    point = data_.cv_calibration.point = kCvCalibrationNumPoints - 1;
+  if (trim < -kCvMaxTrim) {
+    trim = -kCvMaxTrim;
+  } else if (trim > kCvMaxTrim) {
+    trim = kCvMaxTrim;
   }
-  if (point != synced_point) {
-    data_.cv_calibration.trim = cv_calibration_trim_[point];
-    synced_point = point;
-  } else if (data_.cv_calibration.trim != cv_calibration_trim_[point]) {
-    cv_calibration_trim_[point] = data_.cv_calibration.trim;
-    UpdateCalibrationCode(point);
-  }
+  cv_calibration_trim_[point] = trim;
+  UpdateCalibrationCode(point);
 }
 
 // Periods of the test signals, in CV samples (4 DAC interrupts, or 102us). They

@@ -239,7 +239,9 @@ static const int8_t kCvCalibrationZeroPoint = 5000 / CV_CALIBRATION_STEP_MV;
 // time. "trim" mirrors the table entry for the selected point.
 struct CvCalibrationSettings {
   uint8_t point;  // 0 = -5V, kCvCalibrationZeroPoint = 0V, last = +5V.
-  uint8_t trim;  // In DAC codes (~3mV), offset by 128; + raises the voltage.
+  // Unused, always 128: the trims are in the calibration table (see
+  // SignalGenerator::calibration_trim()). Kept for the layout of the settings.
+  uint8_t trim;
 };
 
 struct AudioSettings {
@@ -462,7 +464,17 @@ class SignalGenerator {
   static void TickCalibrationSave();
   // Restores the default settings, but not the calibration.
   static void ResetSettings();
+  // Keeps the selected point within the table.
   static void SyncCalibration();
+  // Trim of the selected point, in 1/8 DAC codes (0.375mV); + raises the
+  // voltage.
+  static inline int16_t calibration_trim() {
+    return cv_calibration_trim_[data_.cv_calibration.point];
+  }
+  static void set_calibration_trim(int16_t trim);
+  static inline void IncrementCalibrationTrim(int8_t increment) {
+    set_calibration_trim(calibration_trim() + increment);
+  }
   // Number of points which have a trim of 0: probably not calibrated.
   static uint8_t NumUntrimmedPoints();
   static inline bool cv_calibration_mode() {
@@ -564,8 +576,8 @@ class SignalGenerator {
   static uint8_t tuning_half_volts_;
   // Bit n is set when a CV step starts at sample n of the block.
   static uint16_t cv_stepped_;
-  // Trims for each point, offset by 128.
-  static uint8_t cv_calibration_trim_[kCvCalibrationNumPoints];
+  // Trims for each point, in 1/8 DAC codes.
+  static int16_t cv_calibration_trim_[kCvCalibrationNumPoints];
   // Calibrated DAC code for each point, in 1/8 DAC codes.
   static int16_t cv_calibration_code_[kCvCalibrationNumPoints];
   

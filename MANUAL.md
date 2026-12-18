@@ -156,14 +156,20 @@ with a good voltmeter.
 1. Select the first point with `cal pt`. The guide goes up from there to +5V,
    then continues from -5V, so any point will do.
 2. Go to `guide` and click. The CV output is held at the voltage on the screen.
-3. Turn the encoder until the voltmeter is as close as possible. One step is
-   about 3mV. `unset?` is shown when the trim is 0; this can also be right.
+3. Turn the encoder until the voltmeter is as close as possible. The trim is shown
+   in mV: one step is 0.375mV (1/8 of a DAC step), turning faster moves by about
+   1 or 3mV. A voltmeter with a 0.1mV resolution helps. `unset?` is shown when the
+   trim is 0; this can also be right.
 4. Click to go to the next point. Each trim is saved in the EEPROM.
 5. After the last point, the guide ends. To stop earlier, press any page
    button: the trims are kept. The guide then starts again from the current point.
 
 For a single point, edit `cal pt`, then `trim`: the CV output is held at the voltage of
 the point. Click to keep the trim, or cancel with the CV out button.
+
+A calibration made with an older firmware (in whole DAC steps) is kept, and converted
+when the module starts. Older firmware still finds that calibration, but not the
+finer trims.
 
 ## Audio output
 
@@ -206,8 +212,8 @@ outputs, until it is below 12kHz (8kHz).
 Connect CV out to the 1V/octave input of the VCO, and the VCO to audio in. **Click**
 on `tune`. The tuner measures 9 notes from 0V to 4V, again and again (about 5s each
 time), using the note at 2V as the reference. It is not necessary to tune the VCO.
-Calibrate the CV output first: each note is then within about 1 cent, mostly because
-the trims are in whole DAC steps.
+Calibrate the CV output first: each note is then within about half a cent, depending
+on the voltmeter.
 
 A self-oscillating filter can be measured in the same way: connect CV out to its V/oct
 input and its output to audio in, and turn the resonance up until it oscillates.

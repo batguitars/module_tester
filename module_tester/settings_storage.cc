@@ -28,7 +28,8 @@ namespace module_tester {
 // To be changed when the layout of the settings changes.
 static const uint8_t kSettingsMagic = 0xa2;
 
-// After the CV calibration table (at most 42 bytes, at address 0).
+// After the old CV calibration table (at most 42 bytes, at address 0). The
+// current one is at address 448, after the page bytes.
 static uint8_t* const kSettingsEepromAddress = (uint8_t*)(64);
 
 // After the current settings.
@@ -104,8 +105,8 @@ bool SettingsStorage::Apply(const SettingsImage& image) {
   *signal_generator.mutable_data() = image.signal_generator;
   *frequency_counter.mutable_data() = image.frequency_counter;
   *pulse_counter.mutable_data() = image.pulse_counter;
-  // The trim is a copy of a value of the calibration table; but it might not
-  // match it, and must be valid to be checked with the other parameters.
+  // The calibration point is not part of a preset, and the trim is unused
+  // (the trims are in the calibration table, at address 448).
   signal_generator.mutable_data()->cv_calibration = sg.cv_calibration;
   if (!parameter_manager.AllValid()) {
     *signal_generator.mutable_data() = sg;

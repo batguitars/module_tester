@@ -20,6 +20,7 @@
 #include "module_tester/parameter.h"
 
 #include <avr/pgmspace.h>
+#include <stdio.h>
 
 #include "avrlib/string.h"
 
@@ -82,6 +83,16 @@ void Parameter::PrintVoltage(int16_t centivolts, char* buffer) {
   *buffer = '\0';
 }
 
+void Parameter::PrintTrim(int16_t trim, char* buffer) {
+  // 1/8 code is 0.375mV, or 3.75 tenths of a mV; rounded to the nearest.
+  *buffer++ = trim > 0 ? '+' : (trim < 0 ? '-' : ' ');
+  if (trim < 0) {
+    trim = -trim;
+  }
+  uint16_t tenths = (static_cast<uint16_t>(trim) * 15 + 2) >> 2;
+  sprintf_P(buffer, PSTR("%u.%umV"), tenths / 10, tenths % 10);
+}
+
 void Parameter::Format(
     uint8_t value,
     char prefix,
@@ -95,15 +106,9 @@ void Parameter::Format(
   buffer[-1] = prefix;
   if (unit == UNIT_INTEGER) {
     UnsafeItoa<int16_t>(value, width, buffer);
-  } else if (unit == UNIT_SIGNED_INTEGER) {
-    // Stored with an offset of 128, so that 128 is displayed as 0.
-    int16_t signed_value = static_cast<int16_t>(value) - 128;
-    if (signed_value > 0) {
-      *buffer = '+';
-      UnsafeItoa<int16_t>(signed_value, width - 1, buffer + 1);
-    } else {
-      UnsafeItoa<int16_t>(signed_value, width, buffer);
-    }
+  } else if (unit == UNIT_CALIBRATION_TRIM) {
+    // The value is unused: the trim of the selected point is in the table.
+    PrintTrim(signal_generator.calibration_trim(), buffer);
   } else if (unit == UNIT_CALIBRATION_VOLTAGE) {
     // 0 = -5V, then one point every CV_CALIBRATION_STEP_MV.
     PrintVoltage(
@@ -271,9 +276,10 @@ static const prog_Parameter parameters[] PROGMEM = {
     UNIT_CALIBRATION_VOLTAGE, 0, kCvCalibrationNumPoints - 1,
     STR_CAL_PT },
 
-  // CV calibration: trim for the selected point, in DAC codes (~3mV).
+  // CV calibration: trim for the selected point. The value is unused (always
+  // 128): the UI edits the calibration table directly, in 1/8 DAC codes.
   { SG_PRM_CV_CAL_TRIM,
-    UNIT_SIGNED_INTEGER, 1, 255,
+    UNIT_CALIBRATION_TRIM, 1, 255,
     STR_TRIM },
 
   { SG_PRM_AUDIO_MODE,

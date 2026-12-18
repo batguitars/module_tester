@@ -29,7 +29,7 @@ namespace module_tester {
 enum Unit {
   UNIT_INTEGER,
   UNIT_NOTE_FREQUENCY,
-  UNIT_SIGNED_INTEGER,
+  UNIT_CALIBRATION_TRIM,
   UNIT_CALIBRATION_VOLTAGE,
   UNIT_CV_LEVEL,
   UNIT_NOTE_NAME,
@@ -107,6 +107,8 @@ struct Parameter {
   void FormatUnused(char* buffer, uint8_t width) const;
   static void PrintNote(uint8_t note, char* buffer);
   static void PrintVoltage(int16_t centivolts, char* buffer);
+  // Calibration trim in 1/8 DAC codes, in mV: for example "+37.1mV".
+  static void PrintTrim(int16_t trim, char* buffer);
 };
 
 typedef Parameter PROGMEM prog_Parameter;

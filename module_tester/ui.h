@@ -179,6 +179,7 @@ class Ui {
   static uint8_t preset_message_;
   // Value before it was edited.
   static uint8_t previous_value_;
+  static int16_t previous_trim_;
   static uint32_t sub_page_time_;
   // Used to return to the same sub-page of each page, and to the same line.
   static uint8_t page_sub_page_[kNumPages];

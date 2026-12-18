@@ -94,6 +94,7 @@ uint8_t Ui::guide_step_;
 uint8_t Ui::sub_page_;
 uint8_t Ui::preset_;
 uint8_t Ui::previous_value_;
+int16_t Ui::previous_trim_;
 uint32_t Ui::sub_page_time_;
 uint8_t Ui::preset_message_;
 uint8_t Ui::page_sub_page_[kNumPages];
@@ -198,7 +199,7 @@ void Ui::StartCalibrationGuide() {
 
 /* static */
 void Ui::NextCalibrationPoint() {
-  // Copies the trim to the table before it is replaced.
+  // Saves the trim of this point before moving to the next one.
   signal_generator.SyncCalibration();
   signal_generator.SaveCalibration();
   uint8_t* point = &signal_generator.mutable_data()->cv_calibration.point;
@@ -233,9 +234,10 @@ void Ui::RedrawCalibrationGuide() {
           (CV_CALIBRATION_STEP_MV / 10),
       line_buffer + strlen(line_buffer));
   display.Print(0, line_buffer);
-  int16_t trim = static_cast<int16_t>(calibration.trim) - 128;
+  int16_t trim = signal_generator.calibration_trim();
   if (trim) {
-    sprintf_P(line_buffer, PSTR(" trim>%+d"), trim);
+    strcpy_P(line_buffer, PSTR(" trim>"));
+    Parameter::PrintTrim(trim, line_buffer + strlen(line_buffer));
   } else {
     strcpy_P(line_buffer, PSTR(" trim>0   unset?"));
   }
@@ -320,6 +322,8 @@ void Ui::OnClick() {
   if (editing_) {
     previous_value_ = parameter_manager.GetValue(parameter_manager.parameter(
         page_info_.first_parameter + active_control_));
+    // The trim is not in the parameter value, but in the calibration table.
+    previous_trim_ = signal_generator.calibration_trim();
   } else {
     settings_storage.RequestSave();
   }
@@ -333,7 +337,9 @@ void Ui::CancelEditing() {
     uint8_t index = page_info_.first_parameter + active_control_;
     parameter_manager.SetValue(
         parameter_manager.parameter(index), previous_value_);
-    if (index == PRM_MIDI_CHANNEL) {
+    if (index == PRM_CV_CAL_TRIM) {
+      signal_generator.set_calibration_trim(previous_trim_);
+    } else if (index == PRM_MIDI_CHANNEL) {
       signal_generator.AllNotesOff();
     }
   }
@@ -380,8 +386,8 @@ int8_t Ui::Accelerate(int8_t increment, const Parameter& parameter) {
 void Ui::OnIncrement(int8_t increment) {
   CancelReset();
   if (guide_step_) {
-    parameter_manager.Increment(
-        parameter_manager.parameter(PRM_CV_CAL_TRIM), increment);
+    signal_generator.IncrementCalibrationTrim(
+        Accelerate(increment, parameter_manager.parameter(PRM_CV_CAL_TRIM)));
     return;
   }
   if (editing_ && sub_page_ == UI_SUB_PAGE_PRESETS) {
@@ -409,9 +415,12 @@ void Ui::OnIncrement(int8_t increment) {
     const Parameter& p = parameter_manager.parameter(
         page_info_.first_parameter + active_control_);
     uint8_t index = page_info_.first_parameter + active_control_;
-    // The calibration needs precision.
-    parameter_manager.Increment(
-        p, index == PRM_CV_CAL_TRIM ? increment : Accelerate(increment, p));
+    if (index == PRM_CV_CAL_TRIM) {
+      // In 1/8 codes (0.375mV); faster turns move by 3/8 or 1 code.
+      signal_generator.IncrementCalibrationTrim(Accelerate(increment, p));
+    } else {
+      parameter_manager.Increment(p, Accelerate(increment, p));
+    }
     if (page_info_.first_parameter + active_control_ == PRM_MIDI_CHANNEL) {
       // The note offs of the previous channel would be ignored.
       signal_generator.AllNotesOff();
