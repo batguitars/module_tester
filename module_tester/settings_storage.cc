@@ -125,8 +125,11 @@ void SettingsStorage::Load() {
       used_presets_ |= 1 << i;
     }
   }
-  if (Read(kSettingsEepromAddress, &image)) {
-    Apply(image);
+  if (Read(kSettingsEepromAddress, &image) && Apply(image)) {
+    // To resume the calibration guide. Apply() keeps the current point.
+    signal_generator.mutable_data()->cv_calibration.point =
+        image.signal_generator.cv_calibration.point;
+    signal_generator.SyncCalibration();
   }
 }
 
