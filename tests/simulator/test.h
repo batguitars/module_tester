@@ -1,0 +1,46 @@
+// Common to all the tests in the simulator.
+
+#ifndef TESTS_SIMULATOR_TEST_H_
+#define TESTS_SIMULATOR_TEST_H_
+
+#include <stdint.h>
+#include <stdio.h>
+
+#include <string>
+#include <vector>
+
+#include "tests/simulator/module.h"
+
+#define CHECK(condition, ...) \
+  do { \
+    if (!(condition)) { \
+      ++num_errors; \
+      printf("%s:%d: %s: ", __FILE__, __LINE__, #condition); \
+      printf(__VA_ARGS__); \
+      printf("\n"); \
+    } \
+  } while (0)
+
+struct Test {
+  const char* name;
+  void (*run)();
+};
+
+// Both end with a NULL name.
+extern const Test basic_tests[];
+extern const Test saved_data_tests[];
+
+extern int num_errors;
+extern std::string chip;
+extern std::string hex_file;
+
+// Address of a variable in RAM.
+uint16_t Symbol(const std::string& name);
+
+// No restart, and no error which the module would not show.
+void CheckHealth(const Module& m, const char* when);
+
+// What the calibration guide saves, for this DAC.
+std::vector<uint8_t> CalibratedEeprom(const DacModel& dac);
+
+#endif  // TESTS_SIMULATOR_TEST_H_

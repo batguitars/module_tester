@@ -30,7 +30,9 @@ The tests of the CV output run on a PC, without the module:
     make -f tests/makefile
 
 The complete firmware can be tested too, in a simulator ([simavr](https://github.com/buserror/simavr)):
-startup, screen, buttons, words sent to the DAC, fixed voltages and CPU time. On Debian:
+startup, screen, buttons, words sent to the DAC, fixed voltages and CPU time; and settings,
+presets and calibration after a restart, a power cut or an upgrade. This takes a few minutes.
+On Debian:
 
     sudo apt install libsimavr-dev libelf-dev
     make && make CHIP=644p

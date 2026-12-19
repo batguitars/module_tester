@@ -62,8 +62,12 @@ class Module {
   // Selects the line which has this name on the current sub-page, and turns the
   // encoder until it has this value.
   bool SetLine(const std::string& name, const std::string& value);
+  // Selects the line which has this name on the current sub-page. Returns its
+  // row on the screen, or -1.
+  int SelectLine(const std::string& name);
 
-  // Custom characters are shown as '*'.
+  // Custom characters are shown as '*', and the cursor of the lines which do
+  // something as '#'.
   std::string line(int row) const;
   std::string screen() const { return line(0) + "|" + line(1); }
   uint8_t leds() const { return leds_; }
@@ -74,11 +78,20 @@ class Module {
   // Average CV output, as a voltmeter would see it, in mV.
   double MeasureCv(const DacModel& dac, double ms = 50);
 
-  std::vector<uint8_t> eeprom();
+  const std::vector<uint8_t>& eeprom() const { return eeprom_; }
+  // What is left in the EEPROM if the power is cut now: a byte which is being
+  // written is already erased.
+  std::vector<uint8_t> EepromAfterPowerCut() const;
+  // Runs until nothing has been written for 100ms.
+  void WaitUntilSaved();
+  // Bytes written since the start.
+  int num_eeprom_writes() const { return num_eeprom_writes_; }
 
   // Problems which should never happen.
   int num_resets() const { return num_resets_; }
   int num_spi_errors() const { return num_spi_errors_; }
+  // Accesses to the EEPROM while it is busy.
+  int num_eeprom_errors() const { return num_eeprom_errors_; }
   // Interrupts of the DAC which were lost, because the previous one was late.
   int num_missed_interrupts() const { return num_missed_interrupts_; }
 
@@ -109,6 +122,7 @@ class Module {
   };
 
   void ReplaceSpi();
+  void ReplaceEeprom();
   void ReplaceTimer(int index, uint16_t control_a, uint16_t mask, uint8_t vector);
   void Connect(char port, void (*callback)(avr_irq_t*, uint32_t, void*));
   void SetPin(char port, int pin, bool value);
@@ -118,6 +132,8 @@ class Module {
   void OnLcdByte(bool is_data, uint8_t byte);
 
   static avr_cycle_count_t OnSpiDone(avr_t* avr, avr_cycle_count_t when, void* p);
+  static void OnEepromWrite(avr_t* avr, avr_io_addr_t address, uint8_t v, void* p);
+  static uint8_t OnEepromRead(avr_t* avr, avr_io_addr_t address, void* p);
   static void OnSpiWrite(avr_t* avr, avr_io_addr_t address, uint8_t v, void* p);
   static avr_cycle_count_t OnOverflow(avr_t* avr, avr_cycle_count_t when, void* p);
   static void OnTimerWrite(avr_t* avr, avr_io_addr_t address, uint8_t v, void* p);
@@ -128,6 +144,13 @@ class Module {
 
   avr_t* avr_;
   OverflowTimer timers_[2];
+
+  std::vector<uint8_t> eeprom_;
+  uint64_t eeprom_ready_;  // Cycle at which the last write is finished.
+  uint64_t eeprom_unlocked_;  // Until this cycle, a write can start.
+  uint16_t eeprom_address_;  // Of the last write.
+  int num_eeprom_writes_;
+  int num_eeprom_errors_;
 
   bool spi_busy_;
   std::vector<uint8_t> spi_bytes_;

@@ -1,63 +1,10 @@
 // Tests of the complete firmware in the simulator: startup, screen, buttons,
 // words sent to the DAC, "fixed" voltages, and CPU time.
-//
-// basic_test <atmega644 or atmega644p> <.hex file> <addresses of the symbols,
-// from avr-nm>
 
 #include <math.h>
-#include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 
-#include <map>
-#include <string>
-#include <vector>
-
-#include "tests/simulator/module.h"
-
-static int num_errors = 0;
-
-#define CHECK(condition, ...) \
-  do { \
-    if (!(condition)) { \
-      ++num_errors; \
-      printf("%s:%d: %s: ", __FILE__, __LINE__, #condition); \
-      printf(__VA_ARGS__); \
-      printf("\n"); \
-    } \
-  } while (0)
-
-static std::string chip;
-static std::string hex_file;
-static std::map<std::string, uint16_t> symbols;
-
-static void LoadSymbols(const char* file_name) {
-  FILE* file = fopen(file_name, "r");
-  char line[1024];
-  while (file && fgets(line, sizeof(line), file)) {
-    unsigned address;
-    char type;
-    char name[1000];
-    if (sscanf(line, "%x %c %999s", &address, &type, name) == 3) {
-      symbols[name] = address & 0xffff;
-    }
-  }
-  if (file) {
-    fclose(file);
-  }
-}
-
-static uint16_t Symbol(const std::string& name) {
-  CHECK(symbols.count(name), "no symbol %s", name.c_str());
-  return symbols[name];
-}
-
-static void CheckHealth(const Module& m, const char* when) {
-  CHECK(m.num_resets() == 0, "%s: %d", when, m.num_resets());
-  CHECK(m.num_spi_errors() == 0, "%s: %d", when, m.num_spi_errors());
-  CHECK(m.num_missed_interrupts() == 0, "%s: %d", when,
-      m.num_missed_interrupts());
-}
+#include "tests/simulator/test.h"
 
 static void TestStartup() {
   Module m(chip, hex_file);
@@ -162,31 +109,6 @@ static void TestEncoderSwitch() {
   CheckHealth(m, "encoder switch");
 }
 
-// What the calibration guide saves, for this DAC.
-static std::vector<uint8_t> CalibratedEeprom(const DacModel& dac) {
-  std::vector<uint8_t> eeprom(2048, 0xff);
-  eeprom[448] = 0xdc;
-  for (int point = 0; point < 41; ++point) {
-    double target = (point - 20) * 250.0;
-    int nominal = int(floor(2048 * 8 - target * 8 / 3 + 0.5));
-    int best_trim = 0;
-    double best_error = 1e9;
-    for (int trim = -250; trim <= 250; ++trim) {
-      int code_times_8 = nominal - trim;
-      double upper = (code_times_8 & 7) / 8.0;
-      double error = fabs(dac.Output(code_times_8 >> 3) * (1 - upper) +
-          dac.Output((code_times_8 >> 3) + 1) * upper - target);
-      if (error < best_error) {
-        best_error = error;
-        best_trim = trim;
-      }
-    }
-    eeprom[449 + 2 * point] = best_trim & 0xff;
-    eeprom[450 + 2 * point] = (best_trim >> 8) & 0xff;
-  }
-  return eeprom;
-}
-
 static void TestFixedVoltages() {
   static const char* const levels[] = {
     "-4.95V", "-1.90V", "-0.35V", "0.00V", "+0.40V", "+0.60V",
@@ -242,34 +164,12 @@ static void TestCpuTime() {
   CheckHealth(m, "CPU time");
 }
 
-int main(int argc, char** argv) {
-  if (argc != 4) {
-    printf("usage: %s chip hex_file symbols\n", argv[0]);
-    return 1;
-  }
-  setvbuf(stdout, NULL, _IOLBF, 0);
-  chip = argv[1];
-  hex_file = argv[2];
-  LoadSymbols(argv[3]);
-  static const struct {
-    const char* name;
-    void (*run)();
-  } tests[] = {
-    { "startup", TestStartup },
-    { "DAC words", TestDacWords },
-    { "buttons", TestButtons },
-    { "encoder switch", TestEncoderSwitch },
-    { "fixed voltages", TestFixedVoltages },
-    { "CPU time", TestCpuTime },
-  };
-  for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); ++i) {
-    printf("%s: %s\n", chip.c_str(), tests[i].name);
-    tests[i].run();
-  }
-  if (num_errors) {
-    printf("%s: %d errors\n", chip.c_str(), num_errors);
-    return 1;
-  }
-  printf("%s: all tests passed\n", chip.c_str());
-  return 0;
-}
+const Test basic_tests[] = {
+  { "startup", TestStartup },
+  { "DAC words", TestDacWords },
+  { "buttons", TestButtons },
+  { "encoder switch", TestEncoderSwitch },
+  { "fixed voltages", TestFixedVoltages },
+  { "CPU time", TestCpuTime },
+  { NULL, NULL }
+};

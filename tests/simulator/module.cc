@@ -15,6 +15,9 @@
 static const uint16_t kPinc = 0x26;
 static const uint16_t kTccr0a = 0x44;
 static const uint16_t kTimsk0 = 0x6e;
+static const uint16_t kEecr = 0x3f;
+static const uint16_t kEedr = 0x40;
+static const uint16_t kEear = 0x41;
 static const uint16_t kSpcr = 0x4c;
 static const uint16_t kSpsr = 0x4d;
 static const uint16_t kSpdr = 0x4e;
@@ -36,7 +39,9 @@ double DacModel::Output(double code) const {
 
 Module::Module(const std::string& chip, const std::string& hex_file,
                const std::vector<uint8_t>& eeprom)
-    : spi_busy_(false), port_a_(0), port_b_(0), port_c_(0), pins_c_(0xff), lcd_4_bits_(false),
+    : eeprom_(eeprom), eeprom_ready_(0), eeprom_unlocked_(0),
+      eeprom_address_(0), num_eeprom_writes_(0), num_eeprom_errors_(0),
+      spi_busy_(false), port_a_(0), port_b_(0), port_c_(0), pins_c_(0xff), lcd_4_bits_(false),
       lcd_second_nibble_(false), lcd_cgram_(false), lcd_high_nibble_(0),
       lcd_address_(0), buttons_(0xff), button_register_(0xff),
       led_register_(0), leds_(0), interrupt_counter_(0), num_resets_(0),
@@ -67,15 +72,13 @@ Module::Module(const std::string& chip, const std::string& hex_file,
   free_ihex_chunks(chunks);
   avr_->codeend = avr_->flashend;
 
-  std::vector<uint8_t> bytes(eeprom);
-  bytes.resize(2048, 0xff);
-  avr_eeprom_desc_t description = { &bytes[0], 0, 2048 };
-  avr_ioctl(avr_, AVR_IOCTL_EEPROM_SET, &description);
+  eeprom_.resize(2048, 0xff);
 
   // By default, simavr sleeps when the serial port is polled.
   uint32_t uart_flags = 0;
   avr_ioctl(avr_, AVR_IOCTL_UART_SET_FLAGS('0'), &uart_flags);
 
+  ReplaceEeprom();
   ReplaceSpi();
   ReplaceTimer(0, kTccr0a, kTimsk0, kTimer0OverflowVector);
   ReplaceTimer(1, kTccr2a, kTimsk2, kTimer2OverflowVector);
@@ -117,6 +120,63 @@ double Module::InterruptLoad() {
   load_start_ = avr_->cycle;
   interrupt_cycles_ = 0;
   return load;
+}
+
+// EEPROM ----------------------------------------------------------------------
+//
+// simavr 1.6 is ready for the next byte at once. It takes 3.4ms.
+
+void Module::ReplaceEeprom() {
+  avr_->io[AVR_DATA_TO_IO(kEecr)].w.c = &OnEepromWrite;
+  avr_->io[AVR_DATA_TO_IO(kEecr)].w.param = this;
+  avr_->io[AVR_DATA_TO_IO(kEecr)].r.c = &OnEepromRead;
+  avr_->io[AVR_DATA_TO_IO(kEecr)].r.param = this;
+}
+
+/* static */
+void Module::OnEepromWrite(
+    avr_t* avr, avr_io_addr_t address, uint8_t v, void* p) {
+  Module* me = static_cast<Module*>(p);
+  uint16_t i = (avr->data[kEear] | (avr->data[kEear + 1] << 8)) & 2047;
+  bool busy = avr->cycle < me->eeprom_ready_;
+  avr->data[kEecr] = v & 0x38;
+  if (v & 1) {  // EERE
+    me->num_eeprom_errors_ += busy;
+    avr->data[kEedr] = me->eeprom_[i];
+  } else if ((v & 2) && avr->cycle <= me->eeprom_unlocked_) {  // EEPE
+    me->num_eeprom_errors_ += busy;
+    me->eeprom_[i] = avr->data[kEedr];
+    me->eeprom_address_ = i;
+    me->eeprom_unlocked_ = 0;
+    me->eeprom_ready_ = avr->cycle + kCpuFrequency / 10000 * 34;
+    ++me->num_eeprom_writes_;
+  } else if (v & 4) {  // EEMPE
+    me->eeprom_unlocked_ = avr->cycle + 4;
+  }
+}
+
+/* static */
+uint8_t Module::OnEepromRead(avr_t* avr, avr_io_addr_t address, void* p) {
+  Module* me = static_cast<Module*>(p);
+  return (avr->data[kEecr] & 0x38) |
+      (avr->cycle < me->eeprom_ready_ ? 2 : 0) |
+      (avr->cycle <= me->eeprom_unlocked_ ? 4 : 0);
+}
+
+std::vector<uint8_t> Module::EepromAfterPowerCut() const {
+  std::vector<uint8_t> bytes(eeprom_);
+  if (avr_->cycle < eeprom_ready_) {
+    bytes[eeprom_address_] = 0xff;
+  }
+  return bytes;
+}
+
+void Module::WaitUntilSaved() {
+  int previous;
+  do {
+    previous = num_eeprom_writes_;
+    Run(100);
+  } while (num_eeprom_writes_ != previous);
 }
 
 // SPI -------------------------------------------------------------------------
@@ -338,7 +398,8 @@ void Module::OnLcdNibble(bool is_data, uint8_t nibble) {
 void Module::OnLcdByte(bool is_data, uint8_t byte) {
   if (is_data) {
     if (!lcd_cgram_) {
-      lcd_[lcd_address_] = byte < 32 || byte > 126 ? '*' : byte;
+      lcd_[lcd_address_] = byte == 5 ? '#' :
+          (byte < 32 || byte > 126 ? '*' : byte);
       lcd_address_ = (lcd_address_ + 1) & 0x7f;
     }
   } else if (byte & 0x80) {
@@ -421,11 +482,12 @@ bool Module::WaitForText(const std::string& text, double timeout_ms) {
   return false;
 }
 
-bool Module::SetLine(const std::string& name, const std::string& value) {
+int Module::SelectLine(const std::string& name) {
   // Finds the line from the top. The cursor is in the first column.
   Turn(-8);
   int row = -1;
   for (int i = 0; i < 8 && row < 0; ++i) {
+    Run(20);  // Scrolling the whole screen takes up to 55ms.
     for (int j = 0; j < 2; ++j) {
       if (line(j)[0] != ' ' && line(j)[0] != '*' &&
           line(j).find(name) == 1) {
@@ -436,6 +498,11 @@ bool Module::SetLine(const std::string& name, const std::string& value) {
       Turn(1);
     }
   }
+  return row;
+}
+
+bool Module::SetLine(const std::string& name, const std::string& value) {
+  int row = SelectLine(name);
   if (row < 0) {
     return false;
   }
@@ -463,11 +530,4 @@ bool Module::SetLine(const std::string& name, const std::string& value) {
   }
   Click();
   return found;
-}
-
-std::vector<uint8_t> Module::eeprom() {
-  std::vector<uint8_t> bytes(2048);
-  avr_eeprom_desc_t description = { &bytes[0], 0, 2048 };
-  avr_ioctl(avr_, AVR_IOCTL_EEPROM_GET, &description);
-  return bytes;
 }
