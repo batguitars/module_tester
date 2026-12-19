@@ -220,7 +220,8 @@ ISR(TIMER2_OVF_vect) {
     dac_interface.Strobe();
   }
   
-  sample_12bits.value = signal_generator.ReadAudioSample() | 0x1000;
+  // Masked, since the upper bits select the gain and the channel of the DAC.
+  sample_12bits.value = (signal_generator.ReadAudioSample() & 0x0fff) | 0x1000;
   dac_interface.Overwrite(sample_12bits.bytes[1]);
   uint8_t new_gate_state = !gate_input.value();
   ui.set_gate(new_gate_state);
@@ -268,13 +269,14 @@ inline void Init() {
   gate_output.set_mode(DIGITAL_OUTPUT);
   gate_input.set_mode(DIGITAL_INPUT);
   
-  audio_timer.set_prescaler(1);
-  audio_timer.set_mode(TIMER_PWM_PHASE_CORRECT);
-  audio_timer.Start();
-  
+  // Before the timer is started, since its interrupt also writes to the DAC.
   dac_interface.Strobe();
   dac_interface.Send(0x10 | 0x0f);
   dac_interface.Send(0xff);
+  
+  audio_timer.set_prescaler(1);
+  audio_timer.set_mode(TIMER_PWM_PHASE_CORRECT);
+  audio_timer.Start();
   
   tuning_timer.set_mode(TIMER_NORMAL);
   tuning_timer.set_prescaler(1);
