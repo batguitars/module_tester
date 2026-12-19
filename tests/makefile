@@ -1,4 +1,8 @@
-# Tests which run on a PC, without the module: "make -f tests/makefile".
+# Tests which run on a PC, without the module:
+#   make -f tests/makefile             CV code only, compiled for the PC.
+#   make -f tests/makefile simulator   .hex files of the 644 and 644P, which have
+#                                      to be built before, in a simulator. Needs
+#                                      the packages libsimavr-dev and libelf-dev.
 
 BUILD_DIR      = build/tests/
 CXX            = g++
@@ -12,7 +16,7 @@ TEST           = $(BUILD_DIR)signal_generator_test
 SOURCES        = tests/signal_generator_test.cc module_tester/resources.cc
 HEADERS        = $(wildcard module_tester/*.h tests/stubs/*/*.h)
 
-.PHONY: test
+.PHONY: test simulator
 
 test:	$(TEST)
 		$(TEST)
@@ -20,3 +24,18 @@ test:	$(TEST)
 $(TEST):	$(SOURCES) $(HEADERS) module_tester/signal_generator.cc tests/makefile
 		mkdir -p $(BUILD_DIR)
 		$(CXX) $(CXXFLAGS) -o $@ $(SOURCES)
+
+SIMULATOR_TEST = $(BUILD_DIR)simulator_test
+
+simulator:	simulator_644 simulator_644p
+
+simulator_%:	$(SIMULATOR_TEST)
+		$(AVRLIB_TOOLS_PATH)avr-nm build/module_tester_$*/module_tester.elf \
+			> $(BUILD_DIR)symbols_$*.txt
+		$(SIMULATOR_TEST) atmega$* build/module_tester_$*/module_tester.hex \
+			$(BUILD_DIR)symbols_$*.txt
+
+$(SIMULATOR_TEST):	$(wildcard tests/simulator/*) tests/makefile
+		mkdir -p $(BUILD_DIR)
+		$(CXX) -std=gnu++11 -g -O2 -Wall -I. -o $@ \
+			tests/simulator/*.cc -lsimavr -lelf

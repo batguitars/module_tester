@@ -25,7 +25,8 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-              ca-certificates git make g++ gcc-avr binutils-avr avr-libc
+              ca-certificates git make g++ gcc-avr binutils-avr avr-libc \
+              libsimavr-dev libelf-dev
 
       - uses: actions/checkout@v7
 
@@ -35,7 +36,7 @@ jobs:
           git config --global url.https://github.com/.insteadOf git@github.com:
           git submodule update --init avrlib
 
-      - name: Run the tests
+      - name: Run the tests of the CV code
         run: make -f tests/makefile
 
       - name: Build the firmware and the bootloader
@@ -47,6 +48,9 @@ jobs:
 
       - name: Check the size
         run: tests/check_size.sh build/module_tester_644*/module_tester.elf
+
+      - name: Run the tests in the simulator
+        run: make -j2 --output-sync -f tests/makefile simulator
 
       - name: Collect the files
         run: |

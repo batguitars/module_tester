@@ -29,6 +29,13 @@ The tests of the CV output run on a PC, without the module:
 
     make -f tests/makefile
 
+The complete firmware can be tested too, in a simulator ([simavr](https://github.com/buserror/simavr)):
+startup, screen, buttons, words sent to the DAC, fixed voltages and CPU time. On Debian:
+
+    sudo apt install libsimavr-dev libelf-dev
+    make && make CHIP=644p
+    make -f tests/makefile simulator
+
 GitHub runs them and builds the firmware for both chips on each push. To publish a
 release with the `.hex` files, push a version tag:
 
