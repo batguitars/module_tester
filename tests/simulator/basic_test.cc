@@ -118,6 +118,50 @@ static void TestButtons() {
   CheckHealth(m, "buttons");
 }
 
+// Whether one click was seen: it starts or stops the editing of a line.
+static bool PressWornSwitch(Module* m, int closed_percent, int press_ms) {
+  std::string before = m->screen();
+  // Bounces all the time while pressed, then for 4ms when released.
+  for (int i = 0; i < (press_ms + 4) * 2; ++i) {
+    bool released = i >= press_ms * 2;
+    m->SetSwitch(rand() % 100 < (released ? 20 : closed_percent));
+    m->Run(0.5);
+  }
+  m->SetSwitch(false);
+  m->Run(100);
+  return m->screen() != before;
+}
+
+static void TestEncoderSwitch() {
+  static const int closed_percent[] = { 100, 70, 50, 35 };
+  Module m(chip, hex_file);
+  CHECK(m.WaitForText(">tempo"), "%s", m.screen().c_str());
+  srand(1);
+  for (int i = 0; i < 4; ++i) {
+    int num_clicks = 0;
+    for (int j = 0; j < 30; ++j) {
+      m.Run(j * 0.13);
+      num_clicks += PressWornSwitch(&m, closed_percent[i], 60);
+    }
+    printf("  contact closed %d%% of the time: %d/30 clicks\n",
+        closed_percent[i], num_clicks);
+    // The worst contact can stay open for 10ms, which is a release.
+    CHECK(num_clicks >= (closed_percent[i] < 50 ? 28 : 30), "%d%%: %d",
+        closed_percent[i], num_clicks);
+  }
+  // Shorter than the time between two samples: noise.
+  std::string before = m.screen();
+  for (int i = 0; i < 100; ++i) {
+    m.SetSwitch(true);
+    m.Run(0.3);
+    m.SetSwitch(false);
+    m.Run(15.1);
+    CHECK(m.screen() == before, "noise: %s", m.screen().c_str());
+    before = m.screen();
+  }
+  CheckHealth(m, "encoder switch");
+}
+
 // What the calibration guide saves, for this DAC.
 static std::vector<uint8_t> CalibratedEeprom(const DacModel& dac) {
   std::vector<uint8_t> eeprom(2048, 0xff);
@@ -214,6 +258,7 @@ int main(int argc, char** argv) {
     { "startup", TestStartup },
     { "DAC words", TestDacWords },
     { "buttons", TestButtons },
+    { "encoder switch", TestEncoderSwitch },
     { "fixed voltages", TestFixedVoltages },
     { "CPU time", TestCpuTime },
   };

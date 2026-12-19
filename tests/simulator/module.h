@@ -55,6 +55,8 @@ class Module {
 
   void Press(Button button);
   void Click();
+  // Contact of the encoder switch, for tests of its bounce.
+  void SetSwitch(bool closed) { SetPinC(0, !closed); }
   // Slowly enough to have no acceleration.
   void Turn(int increment);
   // Selects the line which has this name on the current sub-page, and turns the

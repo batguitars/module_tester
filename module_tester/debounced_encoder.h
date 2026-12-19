@@ -102,8 +102,11 @@ static const prog_int8_t quadrature_table[16] PROGMEM = {
 // not to miss phases when the encoder is turned quickly.
 static const uint8_t kEncoderStableSamples = 3;
 
-// ~2ms for the push switch to be pressed, ~10ms to be released.
-static const uint8_t kSwitchPressSamples = 5;
+// The push switch is pressed after 2 samples (less than 1ms): a worn contact can
+// bounce so much that it is never closed for longer, and the press would be
+// missed. One sample only could be noise. It is released after ~10ms, so that
+// the bounce of a press isn't seen as several clicks.
+static const uint8_t kSwitchPressSamples = 2;
 static const uint8_t kSwitchReleaseSamples = 25;
 
 static const uint8_t kQuadratureRestState = 3;
