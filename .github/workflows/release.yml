@@ -32,13 +32,17 @@ jobs:
         run: |
           (cd dist && sha256sum --check SHA256SUMS)
           cat > notes.md <<'EOF'
-          Choose the file for the chip on your module: `atmega644` or `atmega644p`.
+          Modules have either an ATmega644 or an ATmega644P: read the name on the chip. The functions are the same, but each has its own file.
 
-          To update a module with an ISP programmer (change `-p` to `m644p` for a 644P):
+          With an ISP programmer, for an **ATmega644**:
 
               avrdude -p m644 -c avrispmkII -P usb -B 4 -U flash:w:module_tester_atmega644.hex:i
 
-          This erases the MIDI bootloader, if there is one. The calibration, the settings and the presets are kept if the fuses are those of the makefile. See `MANUAL.md` for all the functions.
+          For an **ATmega644P**:
+
+              avrdude -p m644p -c avrispmkII -P usb -B 4 -U flash:w:module_tester_atmega644p.hex:i
+
+          If avrdude reports another chip, use the other command: don't force it with `-F`. First save the calibration, as explained in [Updating a module](https://github.com/${{ github.repository }}#updating-a-module). This erases the MIDI bootloader, if there is one. See `MANUAL.md` for all the functions.
           EOF
           options=()
           if [[ "$TAG" == *-* ]]; then

@@ -8,6 +8,38 @@ The firmware is released under a GPL3.0 license. The PCB layouts and schematics 
 
 See [MANUAL.md](MANUAL.md) for all the functions.
 
+## Updating a module
+
+Modules have either an ATmega644 or an ATmega644P. The functions are the same, but each
+has its own file in the [releases](https://github.com/batguitars/module_tester/releases):
+
+| Chip | Signature | File | avrdude option |
+|---|---|---|---|
+| ATmega644, 644A | 1E 96 09 | `module_tester_atmega644.hex` | `-p m644` |
+| ATmega644P, 644PA | 1E 96 0A | `module_tester_atmega644p.hex` | `-p m644p` |
+
+This needs an ISP programmer; replace `avrispmkII` if you have another one. The examples
+are for a 644P: for a 644, change both the option and the file.
+
+1. Read the name on the chip, or its signature. If avrdude reports another chip than
+   the one after `-p`, use the other line of the table. Don't force it with `-F`.
+
+       avrdude -p m644p -c avrispmkII -P usb -B 10 -v
+
+2. Save the firmware and the calibration. Use other names for each module: the CV
+   calibration is only right for the module it was made on.
+
+       avrdude -p m644p -c avrispmkII -P usb -B 4 -U flash:r:flash_backup.hex:i -U eeprom:r:eeprom_backup.hex:i
+
+3. Write the new firmware. avrdude verifies it.
+
+       avrdude -p m644p -c avrispmkII -P usb -B 4 -U flash:w:module_tester_atmega644p.hex:i
+
+This erases the MIDI bootloader, if there is one. The calibration, the settings and the
+presets are kept if the fuses are those of the makefile. If they are lost, write them back:
+
+    avrdude -p m644p -c avrispmkII -P usb -B 4 -U eeprom:w:eeprom_backup.hex:i
+
 ## Building
 
 The firmware can be built for the ATmega644 (default) or the ATmega644P:
