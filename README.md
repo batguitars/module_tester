@@ -67,18 +67,15 @@ the `atmega644` files. First save the firmware and the calibration, as above.
 
 ### Updating through MIDI
 
-1. Convert the firmware to a SysEx file. The releases don't contain it yet, and the
-   converter needs Python 2 (as `python`):
-
-       git submodule update --init avrlib tools
-       make CHIP=644p syx
-
-   The file is `build/module_tester_644p/module_tester.syx`.
+1. Get `module_tester_atmega644p.syx`, or `module_tester_atmega644.syx` for a 644, from the
+   [releases](https://github.com/batguitars/module_tester/releases) after v1.1. Or build
+   it with `make CHIP=644p syx`, in `build/module_tester_644p/`. It needs Python 3. To
+   convert another `.hex` file: `bootloader/hex2syx.py firmware.hex firmware.syx`.
 2. Switch the module on while pressing the encoder.
 3. Send the file to the MIDI input, with a pause of 250ms after each SysEx message. On
    Linux, with the port shown by `amidi -l`:
 
-       amidi -p hw:1,0,0 -i 250 -s build/module_tester_644p/module_tester.syx
+       amidi -p hw:1,0,0 -i 250 -s module_tester_atmega644p.syx
 
    The LEDs show the progress, and the new firmware starts at the end, after about 90
    seconds. If it doesn't, start again from step 2: the bootloader is still there.
@@ -108,11 +105,15 @@ The tests of the CV output run on a PC, without the module:
 
 The complete firmware can be tested too, in a simulator ([simavr](https://github.com/buserror/simavr)):
 startup, screen, buttons, words sent to the DAC, fixed voltages and CPU time; and settings,
-presets and calibration after a restart, a power cut or an upgrade. This takes a few minutes.
+presets and calibration after a restart, a power cut or an upgrade; and updates with the
+MIDI bootloader. This takes a few minutes.
 On Debian:
 
     sudo apt install libsimavr-dev libelf-dev
-    make && make CHIP=644p
+    for chip in 644 644p; do
+      make CHIP=$chip all syx
+      make -f bootloader/makefile CHIP=$chip
+    done
     make -f tests/makefile simulator
 
 GitHub runs them and builds the firmware for both chips on each push. To publish a

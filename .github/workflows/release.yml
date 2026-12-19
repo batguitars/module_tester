@@ -42,7 +42,9 @@ jobs:
 
               avrdude -p m644p -c avrispmkII -P usb -B 4 -U flash:w:module_tester_atmega644p.hex:i
 
-          If avrdude reports another chip, use the other command: don't force it with `-F`. First save the calibration, as explained in [Updating a module](https://github.com/${{ github.repository }}#updating-a-module). This erases the MIDI bootloader, if there is one. See `MANUAL.md` for all the functions.
+          If avrdude reports another chip, use the other command: don't force it with `-F`. First save the calibration, as explained in [Updating a module](https://github.com/${{ github.repository }}#updating-a-module). This erases the MIDI bootloader, if there is one.
+
+          The `.syx` files are for modules with the MIDI bootloader: see [MIDI bootloader](https://github.com/${{ github.repository }}#midi-bootloader). See `MANUAL.md` for all the functions.
           EOF
           options=()
           if [[ "$TAG" == *-* ]]; then

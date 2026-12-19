@@ -29,10 +29,13 @@ struct Test {
 // Both end with a NULL name.
 extern const Test basic_tests[];
 extern const Test saved_data_tests[];
+extern const Test bootloader_tests[];
 
 extern int num_errors;
 extern std::string chip;
 extern std::string hex_file;
+extern std::string bootloader_file;
+extern std::string syx_file;
 
 // Address of a variable in RAM.
 uint16_t Symbol(const std::string& name);

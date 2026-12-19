@@ -30,4 +30,9 @@ LOCK           = 2f
 include module_tester/chip.mk
 include avrlib/makefile.mk
 
+# Firmware for the MIDI bootloader: "make syx". Replaces the rule of avrlib, which
+# needs Python 2.
+$(BUILD_DIR)%.syx: $(BUILD_DIR)%.hex
+	python3 bootloader/hex2syx.py $< $@
+
 include $(DEP_FILE)

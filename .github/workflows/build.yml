@@ -26,7 +26,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
               ca-certificates git make g++ gcc-avr binutils-avr avr-libc \
-              libsimavr-dev libelf-dev
+              libsimavr-dev libelf-dev python3
 
       - uses: actions/checkout@v7
 
@@ -42,7 +42,7 @@ jobs:
       - name: Build the firmware and the bootloader
         run: |
           for chip in 644 644p; do
-            make CHIP=$chip
+            make CHIP=$chip all syx
             make -f bootloader/makefile CHIP=$chip
           done
 
@@ -58,6 +58,8 @@ jobs:
           for chip in 644 644p; do
             cp build/module_tester_$chip/module_tester.hex \
                 dist/module_tester_atmega$chip.hex
+            cp build/module_tester_$chip/module_tester.syx \
+                dist/module_tester_atmega$chip.syx
             cp build/module_tester_bootloader_$chip/module_tester_bootloader.hex \
                 dist/module_tester_bootloader_atmega$chip.hex
           done

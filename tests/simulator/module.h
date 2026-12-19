@@ -49,6 +49,12 @@ class Module {
          const std::vector<uint8_t>& eeprom = std::vector<uint8_t>());
   ~Module();
 
+  // To be called before Run(): from now on, the module starts with it.
+  void InstallBootloader(const std::string& hex_file);
+  // The whole flash, with the bootloader.
+  std::vector<uint8_t> flash() const;
+  void set_flash(const std::vector<uint8_t>& flash);
+
   void Run(double ms);
   // Runs until this text is on the screen. Returns false after the timeout.
   bool WaitForText(const std::string& text, double timeout_ms = 2000);
@@ -57,6 +63,8 @@ class Module {
   void Click();
   // Contact of the encoder switch, for tests of its bounce.
   void SetSwitch(bool closed) { SetPinC(0, !closed); }
+  // A byte on the MIDI input, which takes 0.32ms.
+  void SendMidi(uint8_t byte);
   // Slowly enough to have no acceleration.
   void Turn(int increment);
   // Selects the line which has this name on the current sub-page, and turns the
@@ -121,6 +129,7 @@ class Module {
     avr_int_vector_t vector;
   };
 
+  void LoadHex(const std::string& hex_file);
   void ReplaceSpi();
   void ReplaceEeprom();
   void ReplaceTimer(int index, uint16_t control_a, uint16_t mask, uint8_t vector);

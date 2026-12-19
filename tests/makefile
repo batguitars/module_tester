@@ -33,7 +33,9 @@ simulator_%:	$(SIMULATOR_TEST)
 		$(AVRLIB_TOOLS_PATH)avr-nm build/module_tester_$*/module_tester.elf \
 			> $(BUILD_DIR)symbols_$*.txt
 		$(SIMULATOR_TEST) atmega$* build/module_tester_$*/module_tester.hex \
-			$(BUILD_DIR)symbols_$*.txt
+			$(BUILD_DIR)symbols_$*.txt \
+			build/module_tester_bootloader_$*/module_tester_bootloader.hex \
+			build/module_tester_$*/module_tester.syx
 
 $(SIMULATOR_TEST):	$(wildcard tests/simulator/*) tests/makefile
 		mkdir -p $(BUILD_DIR)

@@ -1,7 +1,8 @@
 // Runs the tests of the complete firmware in the simulator.
 //
 // simulator_test <atmega644 or atmega644p> <.hex file> <addresses of the
-// symbols, from avr-nm> [start of the names of the tests to run]
+// symbols, from avr-nm> <.hex file of the bootloader> <.syx file>
+//     [start of the names of the tests to run]
 
 #include <math.h>
 #include <string.h>
@@ -13,6 +14,8 @@
 int num_errors = 0;
 std::string chip;
 std::string hex_file;
+std::string bootloader_file;
+std::string syx_file;
 static std::map<std::string, uint16_t> symbols;
 
 static void LoadSymbols(const char* file_name) {
@@ -78,17 +81,20 @@ static void RunTests(const Test* tests, const char* filter) {
 }
 
 int main(int argc, char** argv) {
-  if (argc != 4 && argc != 5) {
-    printf("usage: %s chip hex_file symbols [test]\n", argv[0]);
+  if (argc != 6 && argc != 7) {
+    printf("usage: %s chip hex_file symbols bootloader syx_file [test]\n", argv[0]);
     return 1;
   }
   setvbuf(stdout, NULL, _IOLBF, 0);
   chip = argv[1];
   hex_file = argv[2];
   LoadSymbols(argv[3]);
-  const char* filter = argc == 5 ? argv[4] : "";
+  bootloader_file = argv[4];
+  syx_file = argv[5];
+  const char* filter = argc == 7 ? argv[6] : "";
   RunTests(basic_tests, filter);
   RunTests(saved_data_tests, filter);
+  RunTests(bootloader_tests, filter);
   if (num_errors) {
     printf("%s: %d errors\n", chip.c_str(), num_errors);
     return 1;

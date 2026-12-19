@@ -15,6 +15,7 @@
 static const uint16_t kPinc = 0x26;
 static const uint16_t kTccr0a = 0x44;
 static const uint16_t kTimsk0 = 0x6e;
+static const uint16_t kBootloaderAddress = 0xfc00;
 static const uint16_t kEecr = 0x3f;
 static const uint16_t kEedr = 0x40;
 static const uint16_t kEear = 0x41;
@@ -58,18 +59,7 @@ Module::Module(const std::string& chip, const std::string& hex_file,
 
   // An erased flash is full of 0xff.
   memset(avr_->flash, 0xff, avr_->flashend + 1);
-  ihex_chunk_p chunks = NULL;
-  int num_chunks = read_ihex_chunks(hex_file.c_str(), &chunks);
-  if (num_chunks <= 0) {
-    Fail("can't read the .hex file");
-  }
-  for (int i = 0; i < num_chunks; ++i) {
-    if (chunks[i].baseaddr + chunks[i].size > avr_->flashend + 1) {
-      Fail("the .hex file is too large");
-    }
-    memcpy(avr_->flash + chunks[i].baseaddr, chunks[i].data, chunks[i].size);
-  }
-  free_ihex_chunks(chunks);
+  LoadHex(hex_file);
   avr_->codeend = avr_->flashend;
 
   eeprom_.resize(2048, 0xff);
@@ -90,6 +80,36 @@ Module::Module(const std::string& chip, const std::string& hex_file,
   avr_->io[AVR_DATA_TO_IO(kPinc)].r.param = this;
   SetPin('D', 2, true);
   SetPin('D', 0, true);
+}
+
+void Module::LoadHex(const std::string& hex_file) {
+  ihex_chunk_p chunks = NULL;
+  int num_chunks = read_ihex_chunks(hex_file.c_str(), &chunks);
+  if (num_chunks <= 0) {
+    Fail("can't read the .hex file");
+  }
+  for (int i = 0; i < num_chunks; ++i) {
+    if (chunks[i].baseaddr + chunks[i].size > avr_->flashend + 1) {
+      Fail("the .hex file is too large");
+    }
+    memcpy(avr_->flash + chunks[i].baseaddr, chunks[i].data, chunks[i].size);
+  }
+  free_ihex_chunks(chunks);
+}
+
+void Module::InstallBootloader(const std::string& hex_file) {
+  LoadHex(hex_file);
+  // As set by the fuses.
+  avr_->reset_pc = kBootloaderAddress;
+  avr_->pc = kBootloaderAddress;
+}
+
+std::vector<uint8_t> Module::flash() const {
+  return std::vector<uint8_t>(avr_->flash, avr_->flash + avr_->flashend + 1);
+}
+
+void Module::set_flash(const std::vector<uint8_t>& flash) {
+  std::copy(flash.begin(), flash.end(), avr_->flash);
 }
 
 Module::~Module() {
@@ -455,6 +475,12 @@ void Module::Click() {
   Run(20);
   SetPinC(0, true);
   Run(60);
+}
+
+void Module::SendMidi(uint8_t byte) {
+  avr_raise_irq(avr_io_getirq(
+      avr_, AVR_IOCTL_UART_GETIRQ('0'), UART_IRQ_INPUT), byte);
+  Run(0.32);
 }
 
 void Module::Turn(int increment) {
