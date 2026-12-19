@@ -93,6 +93,7 @@ int main(int argc, char** argv) {
   syx_file = argv[5];
   const char* filter = argc == 7 ? argv[6] : "";
   RunTests(basic_tests, filter);
+  RunTests(interface_tests, filter);
   RunTests(saved_data_tests, filter);
   RunTests(bootloader_tests, filter);
   if (num_errors) {

@@ -59,14 +59,16 @@ class Module {
   // Runs until this text is on the screen. Returns false after the timeout.
   bool WaitForText(const std::string& text, double timeout_ms = 2000);
 
-  void Press(Button button);
+  void Press(Button button, double ms = 40);
   void Click();
   // Contact of the encoder switch, for tests of its bounce.
   void SetSwitch(bool closed) { SetPinC(0, !closed); }
   // A byte on the MIDI input, which takes 0.32ms.
   void SendMidi(uint8_t byte);
-  // Slowly enough to have no acceleration.
-  void Turn(int increment);
+  // By default, slowly enough to have no acceleration.
+  void Turn(int increment, double interval_ms = 55);
+  // Contacts of the encoder, for tests of their bounce: 1 or 2.
+  void SetEncoder(int contact, bool closed) { SetPinC(contact, !closed); }
   // Selects the line which has this name on the current sub-page, and turns the
   // encoder until it has this value.
   bool SetLine(const std::string& name, const std::string& value);
@@ -74,8 +76,8 @@ class Module {
   // row on the screen, or -1.
   int SelectLine(const std::string& name);
 
-  // Custom characters are shown as '*', and the cursor of the lines which do
-  // something as '#'.
+  // In the first column: '>' edit, '#' do something, '~' nothing, and arrows to
+  // the other lines: '^' up, '_' down, '=' both. Other custom characters: '*'.
   std::string line(int row) const;
   std::string screen() const { return line(0) + "|" + line(1); }
   uint8_t leds() const { return leds_; }

@@ -418,7 +418,7 @@ void Module::OnLcdNibble(bool is_data, uint8_t nibble) {
 void Module::OnLcdByte(bool is_data, uint8_t byte) {
   if (is_data) {
     if (!lcd_cgram_) {
-      lcd_[lcd_address_] = byte == 5 ? '#' :
+      lcd_[lcd_address_] = byte >= 2 && byte <= 6 ? "^_=#~"[byte - 2] :
           (byte < 32 || byte > 126 ? '*' : byte);
       lcd_address_ = (lcd_address_ + 1) & 0x7f;
     }
@@ -463,9 +463,9 @@ void Module::OnPortC(avr_irq_t* irq, uint32_t value, void* p) {
 
 // Controls --------------------------------------------------------------------
 
-void Module::Press(Button button) {
+void Module::Press(Button button, double ms) {
   buttons_ = ~(1 << button);
-  Run(40);
+  Run(ms);
   buttons_ = 0xff;
   Run(60);
 }
@@ -483,18 +483,20 @@ void Module::SendMidi(uint8_t byte) {
   Run(0.32);
 }
 
-void Module::Turn(int increment) {
+void Module::Turn(int increment, double interval_ms) {
+  // At 55ms, the contacts change in 9ms, then there is time for the screen.
+  double step = interval_ms < 36 ? interval_ms / 4 : 3;
   for (int i = 0; i < abs(increment); ++i) {
     int first = increment > 0 ? 2 : 1;
     int second = increment > 0 ? 1 : 2;
     SetPinC(first, false);
-    Run(3);
+    Run(step);
     SetPinC(second, false);
-    Run(3);
+    Run(step);
     SetPinC(first, true);
-    Run(3);
+    Run(step);
     SetPinC(second, true);
-    Run(46);
+    Run(interval_ms - 3 * step);
   }
 }
 
@@ -515,8 +517,7 @@ int Module::SelectLine(const std::string& name) {
   for (int i = 0; i < 8 && row < 0; ++i) {
     Run(20);  // Scrolling the whole screen takes up to 55ms.
     for (int j = 0; j < 2; ++j) {
-      if (line(j)[0] != ' ' && line(j)[0] != '*' &&
-          line(j).find(name) == 1) {
+      if (strchr(">#~", line(j)[0]) && line(j).find(name) == 1) {
         row = j;
       }
     }

@@ -104,7 +104,8 @@ The tests of the CV output run on a PC, without the module:
     make -f tests/makefile
 
 The complete firmware can be tested too, in a simulator ([simavr](https://github.com/buserror/simavr)):
-startup, screen, buttons, words sent to the DAC, fixed voltages and CPU time; and settings,
+startup, screen, buttons, words sent to the DAC, fixed voltages and CPU time; all the pages
+and values, editing, and the encoder; and settings,
 presets and calibration after a restart, a power cut or an upgrade; and updates with the
 MIDI bootloader. This takes a few minutes.
 On Debian:

@@ -30,6 +30,7 @@ struct Test {
 extern const Test basic_tests[];
 extern const Test saved_data_tests[];
 extern const Test bootloader_tests[];
+extern const Test interface_tests[];
 
 extern int num_errors;
 extern std::string chip;
