@@ -35,10 +35,55 @@ are for a 644P: for a 644, change both the option and the file.
 
        avrdude -p m644p -c avrispmkII -P usb -B 4 -U flash:w:module_tester_atmega644p.hex:i
 
-This erases the MIDI bootloader, if there is one. The calibration, the settings and the
+This erases the MIDI bootloader, if there is one: to keep it, see the next section. The calibration, the settings and the
 presets are kept if the fuses are those of the makefile. If they are lost, write them back:
 
     avrdude -p m644p -c avrispmkII -P usb -B 4 -U eeprom:w:eeprom_backup.hex:i
+
+## MIDI bootloader
+
+The bootloader is optional. Once it is installed, the firmware can be updated through the
+MIDI input, without a programmer. It is a separate file for each chip, and takes the
+last 1KB of the flash.
+
+### Installing it
+
+This needs an ISP programmer. The examples are for a 644P: for a 644, use `-p m644` and
+the `atmega644` files. First save the firmware and the calibration, as above.
+
+1. Set the fuses. This also protects the calibration from the next step. Check the values
+   before pressing Enter: wrong fuses can make the chip unusable.
+
+       avrdude -p m644p -c avrispmkII -P usb -B 10 -U efuse:w:0xfd:m -U hfuse:w:0xd6:m -U lfuse:w:0xff:m
+
+2. Write the firmware and the bootloader with a single command: writing one of them alone
+   erases the other one. The lock bits prevent the bootloader from overwriting itself.
+
+       avrdude -p m644p -c avrispmkII -P usb -B 4 -U flash:w:module_tester_atmega644p.hex:i -U flash:w:module_tester_bootloader_atmega644p.hex:i -U lock:w:0xef:m
+
+3. To check it, switch the module off, then switch it on while pressing the encoder. Every
+   second LED is lit: the bootloader is waiting. Switch the module off and on again to
+   start the firmware.
+
+### Updating through MIDI
+
+1. Convert the firmware to a SysEx file. The releases don't contain it yet, and the
+   converter needs Python 2 (as `python`):
+
+       git submodule update --init avrlib tools
+       make CHIP=644p syx
+
+   The file is `build/module_tester_644p/module_tester.syx`.
+2. Switch the module on while pressing the encoder.
+3. Send the file to the MIDI input, with a pause of 250ms after each SysEx message. On
+   Linux, with the port shown by `amidi -l`:
+
+       amidi -p hw:1,0,0 -i 250 -s build/module_tester_644p/module_tester.syx
+
+   The LEDs show the progress, and the new firmware starts at the end, after about 90
+   seconds. If it doesn't, start again from step 2: the bootloader is still there.
+
+The calibration, the settings and the presets are kept.
 
 ## Building
 
