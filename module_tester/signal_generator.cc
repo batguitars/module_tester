@@ -422,7 +422,11 @@ void SignalGenerator::Render() {
       if (test_mode_) {
         RenderTest();
       } else {
-        UpdateIncrements();
+        // The settings don't need to be read every ms.
+        static uint8_t num_blocks = 0;
+        if (!(num_blocks++ & 3)) {
+          UpdateIncrements();
+        }
         RenderCv();
         RenderClock();
         RenderGate();
@@ -500,6 +504,19 @@ void SignalGenerator::UpdateIncrements() {
       lut_cv_phase_increment + data_.cv.period);
 }
 
+// At the end of a pulse, what is left of the phase is a fraction of a sample, at
+// the speed of the previous half of the swing: without this, the tempo is a bit too
+// fast. The phase is below the previous increment, so there is no overflow. Not
+// inline, since this makes the loop below slower.
+/* static */
+uint32_t __attribute__((noinline)) SignalGenerator::ConvertClockPhase(
+    uint32_t phase) {
+  uint8_t swing = data_.clock_swing;
+  uint8_t other = 100 - swing;
+  return state_.clock_swing_half ?
+      phase * swing / other : phase * other / swing;
+}
+
 /* static */
 void SignalGenerator::RenderClock() {
   if (data_.clock.midi_mode) {
@@ -513,15 +530,8 @@ void SignalGenerator::RenderClock() {
     if (clock_phase.value < increment) {
       state_.clock_swing_half ^= 1;
       increment = state_.clock_swing_increment[state_.clock_swing_half];
-      uint8_t swing = data_.clock_swing;
-      if (swing != 50) {
-        // What is left of the phase is a fraction of a sample, at the speed of
-        // the previous half: without this, the tempo is a bit too fast. It is
-        // below the previous increment, so there is no overflow.
-        uint8_t other = 100 - swing;
-        clock_phase.value = state_.clock_swing_half ?
-            clock_phase.value * swing / other :
-            clock_phase.value * other / swing;
+      if (data_.clock_swing != 50) {
+        clock_phase.value = ConvertClockPhase(clock_phase.value);
       }
       RaiseClockPulse();
     }

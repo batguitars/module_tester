@@ -577,6 +577,7 @@ class SignalGenerator {
   static void UpdateIncrements();
 
   static void RenderClock();
+  static uint32_t ConvertClockPhase(uint32_t phase);
   static void RenderGate();
   static void RenderCv();
   static void OnCvStep(uint8_t i, uint32_t phase);
