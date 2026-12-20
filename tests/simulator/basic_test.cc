@@ -140,11 +140,7 @@ static void TestCpuTime() {
   };
   Module m(chip, hex_file);
   CHECK(m.WaitForText(">tempo"), "%s", m.screen().c_str());
-  std::string prefix = "_ZN6avrlib10RingBufferIN13module_tester";
-  m.WatchBuffer(Symbol(prefix + "16AudioBufferSpecsEE9read_ptr_E"),
-      Symbol(prefix + "16AudioBufferSpecsEE10write_ptr_E"), 128, 1);
-  m.WatchBuffer(Symbol(prefix + "13CvBufferSpecsEE9read_ptr_E"),
-      Symbol(prefix + "13CvBufferSpecsEE10write_ptr_E"), 32, 4);
+  WatchBuffers(&m);
   // With the CV of the default settings, a triangle LFO.
   m.Press(BUTTON_AUDIO_OUT);
   CHECK(m.WaitForText(">shape"), "%s", m.screen().c_str());

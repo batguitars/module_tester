@@ -121,7 +121,7 @@ static const struct {
 
 // Helpers ---------------------------------------------------------------------
 
-static void Start(Module* m) {
+void Start(Module* m) {
   m->Run(1600);
   CHECK(m->line(0) == ">tempo       120", "%s", m->screen().c_str());
 }
@@ -156,7 +156,7 @@ static std::vector<std::string> Split(const std::string& text, char separator) {
   return parts;
 }
 
-static void GoTo(Module* m, const std::string& title) {
+void GoTo(Module* m, const std::string& title) {
   for (int i = 0; i < kNumPages; ++i) {
     if (!title.compare(0, title.size(), pages[i].title, title.size()) &&
         pages[i].title[title.size()] == ' ') {

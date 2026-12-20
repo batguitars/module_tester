@@ -9,6 +9,8 @@
 
 #include <stdint.h>
 
+#include <deque>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -23,6 +25,18 @@ enum Button {
   BUTTON_AUDIO_OUT,
   BUTTON_AUDIO_IN,
   BUTTON_GATE_IN
+};
+
+enum Output {
+  OUTPUT_CLOCK,
+  OUTPUT_GATE,
+  OUTPUT_CV,
+  OUTPUT_AUDIO
+};
+
+enum Input {
+  INPUT_GATE,
+  INPUT_AUDIO
 };
 
 // The DAC and the output stage. All errors in mV at the output, for which a
@@ -40,6 +54,12 @@ struct DacWord {
   uint16_t value;
   bool is_cv() const { return value & 0x8000; }
   uint16_t code() const { return value & 0x0fff; }
+};
+
+// A change of the clock or gate output.
+struct Edge {
+  uint64_t cycle;
+  bool high;
 };
 
 class Module {
@@ -88,6 +108,23 @@ class Module {
   // Average CV output, as a voltmeter would see it, in mV.
   double MeasureCv(const DacModel& dac, double ms = 50);
 
+  // CV output in volts, with an ideal DAC. Smoothed (0.5ms), as for a VCO.
+  double cv() const { return cv_; }
+
+  // Changes of OUTPUT_CLOCK or OUTPUT_GATE since ClearEdges().
+  const std::vector<Edge>& edges(Output output) const { return edges_[output]; }
+  void ClearEdges() { edges_[0].clear(); edges_[1].clear(); }
+  uint64_t cycle() const { return avr_->cycle; }
+
+  // Signals on the inputs. Each of these replaces the previous one.
+  void SetInput(Input input, bool high);
+  // The frequency is read at the start of each period, in Hz.
+  void SetOscillator(Input input, std::function<double()> frequency,
+                     double duty = 0.5);
+  void SetOscillator(Input input, double frequency, double duty = 0.5);
+  // A cable from an output.
+  void ConnectInput(Input input, Output output, double delay_ms = 0);
+
   const std::vector<uint8_t>& eeprom() const { return eeprom_; }
   // What is left in the EEPROM if the power is cut now: a byte which is being
   // written is already erased.
@@ -131,6 +168,28 @@ class Module {
     avr_int_vector_t vector;
   };
 
+  struct InputState {
+    Module* module;
+    Input input;
+    std::function<double()> frequency;
+    double duty;
+    double next;  // Cycle of the next edge of the oscillator.
+    double period;
+    bool oscillator_high;
+    int source;  // Output at the other end of the cable, or -1.
+    uint64_t delay;
+    std::deque<Edge> delayed;
+  };
+
+  void Unplug(Input input);
+  void DriveInput(Input input, bool high);
+  void OnOutput(Output output, bool high);
+  static avr_cycle_count_t OnOscillator(avr_t* avr, avr_cycle_count_t when,
+                                        void* p);
+  static avr_cycle_count_t OnDelayedEdge(avr_t* avr, avr_cycle_count_t when,
+                                         void* p);
+  static void OnPortD(avr_irq_t* irq, uint32_t value, void* p);
+
   void LoadHex(const std::string& hex_file);
   void ReplaceSpi();
   void ReplaceEeprom();
@@ -169,7 +228,13 @@ class Module {
   uint8_t port_a_;
   uint8_t port_b_;
   uint8_t port_c_;
+  uint8_t port_d_;
   uint8_t pins_c_;  // Levels of the inputs.
+
+  double cv_;
+  bool output_high_[4];
+  std::vector<Edge> edges_[2];
+  InputState inputs_[2];
 
   bool lcd_4_bits_;
   bool lcd_second_nibble_;

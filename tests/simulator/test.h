@@ -31,6 +31,8 @@ extern const Test basic_tests[];
 extern const Test saved_data_tests[];
 extern const Test bootloader_tests[];
 extern const Test interface_tests[];
+extern const Test signal_tests[];
+extern const Test measurement_tests[];
 
 extern int num_errors;
 extern std::string chip;
@@ -40,6 +42,18 @@ extern std::string syx_file;
 
 // Address of a variable in RAM.
 uint16_t Symbol(const std::string& name);
+
+// Waits for the first page.
+void Start(Module* m);
+// Selects the sub-page which has this title.
+void GoTo(Module* m, const std::string& title);
+// Selects a sub-page, and sets one of its lines.
+void Set(Module* m, const std::string& title, const std::string& name,
+         const std::string& value);
+// Sends a MIDI message, for example "90 3c 64".
+void SendMessage(Module* m, const std::string& bytes);
+// From now on, CheckHealth() also checks that the buffers were never empty.
+void WatchBuffers(Module* m, bool cv = true);
 
 // No restart, and no error which the module would not show.
 void CheckHealth(const Module& m, const char* when);

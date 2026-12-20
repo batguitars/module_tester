@@ -42,7 +42,8 @@ Module::Module(const std::string& chip, const std::string& hex_file,
                const std::vector<uint8_t>& eeprom)
     : eeprom_(eeprom), eeprom_ready_(0), eeprom_unlocked_(0),
       eeprom_address_(0), num_eeprom_writes_(0), num_eeprom_errors_(0),
-      spi_busy_(false), port_a_(0), port_b_(0), port_c_(0), pins_c_(0xff), lcd_4_bits_(false),
+      spi_busy_(false), port_a_(0), port_b_(0), port_c_(0), port_d_(0),
+      pins_c_(0xff), cv_(0), lcd_4_bits_(false),
       lcd_second_nibble_(false), lcd_cgram_(false), lcd_high_nibble_(0),
       lcd_address_(0), buttons_(0xff), button_register_(0xff),
       led_register_(0), leds_(0), interrupt_counter_(0), num_resets_(0),
@@ -75,10 +76,15 @@ Module::Module(const std::string& chip, const std::string& hex_file,
   Connect('A', &OnPortA);
   Connect('B', &OnPortB);
   Connect('C', &OnPortC);
-  // No signal on the gate input (inverted).
+  Connect('D', &OnPortD);
   avr_->io[AVR_DATA_TO_IO(kPinc)].r.c = &OnPinCRead;
   avr_->io[AVR_DATA_TO_IO(kPinc)].r.param = this;
-  SetPin('D', 2, true);
+  memset(output_high_, 0, sizeof(output_high_));
+  for (int i = 0; i < 2; ++i) {
+    inputs_[i].module = this;
+    inputs_[i].input = static_cast<Input>(i);
+    SetInput(static_cast<Input>(i), false);
+  }
   SetPin('D', 0, true);
 }
 
@@ -253,6 +259,15 @@ void Module::OnPortB(avr_irq_t* irq, uint32_t value, void* p) {
       DacWord word = { me->avr_->cycle,
           uint16_t((me->spi_bytes_[0] << 8) | me->spi_bytes_[1]) };
       me->dac_words_.push_back(word);
+      double volts = (2048 - word.code()) * 0.003;
+      if (word.is_cv()) {
+        me->cv_ += (volts - me->cv_) * 0.2;
+      }
+      // What an input sees, with some hysteresis.
+      Output output = word.is_cv() ? OUTPUT_CV : OUTPUT_AUDIO;
+      if (fabs(volts) > 0.1) {
+        me->OnOutput(output, volts > 0);
+      }
     }
     me->spi_bytes_.clear();
   }
@@ -461,6 +476,112 @@ void Module::OnPortC(avr_irq_t* irq, uint32_t value, void* p) {
   me->SetPinC(6, me->button_register_ & 0x80);
 }
 
+// Outputs and inputs of the module --------------------------------------------
+
+// Clock output on pin 4, gate output on pin 3.
+/* static */
+void Module::OnPortD(avr_irq_t* irq, uint32_t value, void* p) {
+  Module* me = static_cast<Module*>(p);
+  uint8_t changed = value ^ me->port_d_;
+  me->port_d_ = value;
+  if (changed & 0x10) {
+    me->OnOutput(OUTPUT_CLOCK, value & 0x10);
+  }
+  if (changed & 0x08) {
+    me->OnOutput(OUTPUT_GATE, value & 0x08);
+  }
+}
+
+void Module::OnOutput(Output output, bool high) {
+  if (output_high_[output] == high) {
+    return;
+  }
+  output_high_[output] = high;
+  Edge edge = { avr_->cycle, high };
+  if (output == OUTPUT_CLOCK || output == OUTPUT_GATE) {
+    edges_[output].push_back(edge);
+  }
+  for (int i = 0; i < 2; ++i) {
+    InputState& input = inputs_[i];
+    if (input.source != output) {
+      continue;
+    }
+    if (!input.delay) {
+      DriveInput(input.input, high);
+      continue;
+    }
+    if (input.delayed.empty()) {
+      avr_cycle_timer_register(avr_, input.delay, &OnDelayedEdge, &input);
+    }
+    input.delayed.push_back(edge);
+  }
+}
+
+// Both inputs are inverted: gate on pin 2, audio on pin 6.
+void Module::DriveInput(Input input, bool high) {
+  SetPin('D', input == INPUT_GATE ? 2 : 6, !high);
+}
+
+void Module::Unplug(Input input) {
+  InputState& state = inputs_[input];
+  avr_cycle_timer_cancel(avr_, &OnOscillator, &state);
+  avr_cycle_timer_cancel(avr_, &OnDelayedEdge, &state);
+  state.source = -1;
+  state.delayed.clear();
+}
+
+void Module::SetInput(Input input, bool high) {
+  Unplug(input);
+  DriveInput(input, high);
+}
+
+void Module::SetOscillator(
+    Input input, std::function<double()> frequency, double duty) {
+  SetInput(input, false);
+  InputState& state = inputs_[input];
+  state.frequency = frequency;
+  state.duty = duty;
+  state.next = avr_->cycle + 100;
+  state.oscillator_high = false;
+  avr_cycle_timer_register(avr_, 100, &OnOscillator, &state);
+}
+
+void Module::SetOscillator(Input input, double frequency, double duty) {
+  SetOscillator(input, [frequency]() { return frequency; }, duty);
+}
+
+/* static */
+avr_cycle_count_t Module::OnOscillator(
+    avr_t* avr, avr_cycle_count_t when, void* p) {
+  InputState* state = static_cast<InputState*>(p);
+  state->oscillator_high = !state->oscillator_high;
+  if (state->oscillator_high) {
+    state->period = kCpuFrequency / state->frequency();
+    state->next += state->period * state->duty;
+  } else {
+    state->next += state->period * (1 - state->duty);
+  }
+  state->module->DriveInput(state->input, state->oscillator_high);
+  return uint64_t(state->next);
+}
+
+void Module::ConnectInput(Input input, Output output, double delay_ms) {
+  SetInput(input, output_high_[output]);
+  inputs_[input].source = output;
+  inputs_[input].delay = uint64_t(delay_ms * kCpuFrequency / 1000);
+}
+
+/* static */
+avr_cycle_count_t Module::OnDelayedEdge(
+    avr_t* avr, avr_cycle_count_t when, void* p) {
+  InputState* state = static_cast<InputState*>(p);
+  bool high = state->delayed.front().high;
+  state->delayed.pop_front();
+  state->module->DriveInput(state->input, high);
+  return state->delayed.empty() ? 0 :
+      state->delayed.front().cycle + state->delay;
+}
+
 // Controls --------------------------------------------------------------------
 
 void Module::Press(Button button, double ms) {
@@ -512,9 +633,9 @@ bool Module::WaitForText(const std::string& text, double timeout_ms) {
 
 int Module::SelectLine(const std::string& name) {
   // Finds the line from the top. The cursor is in the first column.
-  Turn(-8);
+  Turn(-9);
   int row = -1;
-  for (int i = 0; i < 8 && row < 0; ++i) {
+  for (int i = 0; i < 9 && row < 0; ++i) {
     Run(20);  // Scrolling the whole screen takes up to 55ms.
     for (int j = 0; j < 2; ++j) {
       if (strchr(">#~", line(j)[0]) && line(j).find(name) == 1) {

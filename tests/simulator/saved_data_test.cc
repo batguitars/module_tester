@@ -390,6 +390,9 @@ static void TestPowerCutPreset() {
   SelectSlot(&m, 2);
   m.WaitUntilSaved();
   m.SelectLine("save");
+  // The number of the page is saved after 2 seconds.
+  m.Run(2200);
+  m.WaitUntilSaved();
   Bytes before = m.eeprom();
   m.SetSwitch(true);
   std::vector<Bytes> cuts = PowerCuts(&m);

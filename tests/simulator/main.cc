@@ -5,6 +5,7 @@
 //     [start of the names of the tests to run]
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <map>
@@ -39,12 +40,37 @@ uint16_t Symbol(const std::string& name) {
   return symbols[name];
 }
 
+void Set(Module* m, const std::string& title, const std::string& name,
+         const std::string& value) {
+  GoTo(m, title);
+  CHECK(m->SetLine(name, value), "%s %s %s: %s", title.c_str(), name.c_str(),
+      value.c_str(), m->screen().c_str());
+}
+
+void SendMessage(Module* m, const std::string& bytes) {
+  for (size_t i = 0; i < bytes.size(); i += 3) {
+    m->SendMidi(strtol(bytes.c_str() + i, NULL, 16));
+  }
+}
+
+void WatchBuffers(Module* m, bool cv) {
+  std::string prefix = "_ZN6avrlib10RingBufferIN13module_tester";
+  m->WatchBuffer(Symbol(prefix + "16AudioBufferSpecsEE9read_ptr_E"),
+      Symbol(prefix + "16AudioBufferSpecsEE10write_ptr_E"), 128, 1);
+  if (!cv) {
+    return;
+  }
+  m->WatchBuffer(Symbol(prefix + "13CvBufferSpecsEE9read_ptr_E"),
+      Symbol(prefix + "13CvBufferSpecsEE10write_ptr_E"), 32, 4);
+}
+
 void CheckHealth(const Module& m, const char* when) {
   CHECK(m.num_resets() == 0, "%s: %d", when, m.num_resets());
   CHECK(m.num_spi_errors() == 0, "%s: %d", when, m.num_spi_errors());
   CHECK(m.num_eeprom_errors() == 0, "%s: %d", when, m.num_eeprom_errors());
   CHECK(m.num_missed_interrupts() == 0, "%s: %d", when,
       m.num_missed_interrupts());
+  CHECK(m.num_underruns() == 0, "%s: %d", when, m.num_underruns());
 }
 
 std::vector<uint8_t> CalibratedEeprom(const DacModel& dac) {
@@ -94,6 +120,8 @@ int main(int argc, char** argv) {
   const char* filter = argc == 7 ? argv[6] : "";
   RunTests(basic_tests, filter);
   RunTests(interface_tests, filter);
+  RunTests(signal_tests, filter);
+  RunTests(measurement_tests, filter);
   RunTests(saved_data_tests, filter);
   RunTests(bootloader_tests, filter);
   if (num_errors) {

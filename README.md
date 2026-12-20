@@ -104,10 +104,16 @@ The tests of the CV output run on a PC, without the module:
     make -f tests/makefile
 
 The complete firmware can be tested too, in a simulator ([simavr](https://github.com/buserror/simavr)):
-startup, screen, buttons, words sent to the DAC, fixed voltages and CPU time; all the pages
-and values, editing, and the encoder; and settings,
-presets and calibration after a restart, a power cut or an upgrade; and updates with the
-MIDI bootloader. This takes a few minutes.
+
+- startup, screen, buttons, words sent to the DAC, fixed voltages and CPU time;
+- all the pages and values, editing, and the encoder;
+- the outputs: clock, gate, CV, audio and envelopes, and their control by MIDI;
+- the inputs: frequency, VCO tuner (with a simulated VCO), drift, pulses, delay, cable
+  test and MIDI monitor;
+- settings, presets and calibration after a restart, a power cut or an upgrade;
+- updates with the MIDI bootloader.
+
+This takes about 15 minutes.
 On Debian:
 
     sudo apt install libsimavr-dev libelf-dev
