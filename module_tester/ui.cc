@@ -821,33 +821,41 @@ void Ui::DoEvents() {
     redraw = true;
   }
 
-  // When there is not enough CPU time, the screen waits: a slower screen is
-  // better than gaps in the outputs.
-  static bool redraw_pending = false;
-  static uint32_t redraw_time = 0;
-  bool buffers_full = signal_generator.buffers_full();
-
-  if (page_ >= UI_PAGE_AUDIO_IN &&
-      queue_.idle_time_ms() > (buffers_full ? 50 : 50 + kMaxDrawDelayMs)) {
-    // Redraw measurement page at 10 Hz, one line at a time: redrawing the whole
-    // screen could take too much time when the audio input is busy.
-    static uint8_t line = 0;
+  static uint8_t pending_lines = 0;
+  static uint32_t pending_time = 0;
+  static uint8_t line = 0;
+  uint8_t new_lines = 0;
+  if (redraw) {
+    new_lines = (1 << kLcdHeight) - 1;
+  } else if (page_ >= UI_PAGE_AUDIO_IN && !title_visible_ &&
+      queue_.idle_time_ms() > 50) {
+    // Redraw measurement page at 10 Hz, one line at a time.
     queue_.Touch();
-    if (!title_visible_) {
-      RedrawLine(line);
+    new_lines = 1 << (line ^ 1);
+  }
+  if (new_lines && !pending_lines) {
+    pending_time = milliseconds();
+  }
+  pending_lines |= new_lines;
+
+  // When there is not enough CPU time, the screen waits until the output buffers
+  // are full before each line: a slower screen is better than gaps.
+  if (pending_lines && (signal_generator.buffers_full() ||
+      milliseconds() - pending_time > kMaxDrawDelayMs)) {
+    if (title_visible_ || guide_step_) {
+      display.Clear();
+      RedrawScreen();
+      pending_lines = 0;
+    } else {
+      // The other line first, so that both are drawn when there are many events.
       line ^= 1;
+      if (!(pending_lines & (1 << line))) {
+        line ^= 1;
+      }
+      RedrawLine(line);
+      pending_lines &= ~(1 << line);
+      pending_time = milliseconds();
     }
-  }
-  
-  if (redraw && !redraw_pending) {
-    redraw_pending = true;
-    redraw_time = milliseconds();
-  }
-  if (redraw_pending &&
-      (buffers_full || milliseconds() - redraw_time > kMaxDrawDelayMs)) {
-    redraw_pending = false;
-    display.Clear();
-    RedrawScreen();
   }
 }
 

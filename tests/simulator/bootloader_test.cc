@@ -54,7 +54,11 @@ static void CheckUpdated(Module* m, const Bytes& expected) {
     num_different += flash[i] != expected[i];
   }
   CHECK(num_different == 0, "%d bytes", num_different);
-  CHECK(m->eeprom() == SavedData(), "the saved data has changed");
+  // Only the current page is saved, after 2s, in the next byte of its table.
+  Bytes saved = SavedData();
+  saved[385] = 0;
+  CHECK(m->eeprom() == saved || m->eeprom() == SavedData(),
+      "the saved data has changed");
   // Started once, by the bootloader.
   CHECK(m->num_resets() == 1, "%d", m->num_resets());
   CHECK(m->num_spi_errors() == 0, "%d", m->num_spi_errors());
