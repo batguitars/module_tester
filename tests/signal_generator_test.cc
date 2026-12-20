@@ -210,15 +210,15 @@ static void TestDither() {
     Sg::cv_dither_error_ = 4;
     int sum = 0;
     for (int i = 0; i < 8; ++i) {
-      int code = Sg::DitherCvCode(code_times_8);
+      int code = Sg::DitherCvCode(code_times_8, &Sg::cv_dither_error_);
       CHECK(code == code_times_8 / 8 || code == (code_times_8 + 7) / 8,
           "%d for %d/8", code, code_times_8);
       sum += code;
     }
     CHECK(sum == code_times_8, "%d for %d", sum, code_times_8);
   }
-  CHECK(Sg::DitherCvCode(-100) == 0, "lower limit");
-  CHECK(Sg::DitherCvCode(32760) == 4095, "upper limit");
+  CHECK(Sg::DitherCvCode(-100, &Sg::cv_dither_error_) == 0, "lower limit");
+  CHECK(Sg::DitherCvCode(32760, &Sg::cv_dither_error_) == 4095, "upper limit");
 }
 
 static void TestNotes() {

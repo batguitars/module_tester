@@ -725,9 +725,10 @@ static void TestUpgrade() {
     CHECK_LINE(&m, v1_1_preset_lines[i].name, v1_1_preset_lines[i].value);
   }
   // The menu shows the right bytes; the output must use the same ones. It plays
-  // a minor scale of 2 octaves, from F: 1V + 5 semitones.
+  // a minor scale of 2 octaves, from F: 1V + 5 semitones. The notes are random,
+  // 3 per second: wait for long enough to get all of them.
   m.ClearDacWords();
-  m.Run(5000);
+  m.Run(30000);
   double lowest = 1e9;
   double highest = -1e9;
   for (size_t i = 0; i < m.dac_words().size(); ++i) {

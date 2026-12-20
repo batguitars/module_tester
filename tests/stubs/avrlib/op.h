@@ -21,6 +21,10 @@ static inline uint16_t U8U8Mul(uint8_t a, uint8_t b) {
 static inline uint8_t U8U8MulShift8(uint8_t a, uint8_t b) {
   return a * b >> 8;
 }
+static inline uint16_t U16U8MulShift8(uint16_t a, uint8_t b) {
+  return (static_cast<uint32_t>(a) * b) >> 8;
+}
+
 static inline int16_t S16U8MulShift8(int16_t a, uint8_t b) {
   return (static_cast<int32_t>(a) * b) >> 8;
 }

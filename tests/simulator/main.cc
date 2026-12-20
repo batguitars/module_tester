@@ -54,7 +54,7 @@ void SendMessage(Module* m, const std::string& bytes) {
 }
 
 void WatchBuffers(Module* m, bool cv) {
-  std::string prefix = "_ZN6avrlib10RingBufferIN13module_tester";
+  std::string prefix = "_ZN13module_tester12SampleBufferINS_";
   m->WatchBuffer(Symbol(prefix + "16AudioBufferSpecsEE9read_ptr_E"),
       Symbol(prefix + "16AudioBufferSpecsEE10write_ptr_E"), 128, 1);
   if (!cv) {

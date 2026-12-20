@@ -118,32 +118,60 @@ static void PrintLoad(Module* m, const char* shape, double frequency) {
       m->InterruptLoad() * 100, m->TakeLowestLevel(0), m->TakeLowestLevel(1));
 }
 
-// The input takes CPU time from the outputs, which must have no gap.
+// The input takes CPU time from the outputs, which must have no gap, up to the
+// frequency at which it is ignored.
 static void TestBusyInput() {
-  // Up to which frequency there is enough time on the FREQUENCY page, which is
-  // the slowest one to draw. Above, there are gaps in the outputs, until the
-  // input is ignored at 14kHz (10kHz for noise). This is a known limit.
   static const struct {
     const char* shape;
+    const char* mode;
     double frequency;
-  } limits[] = { { "sine", 12000 }, { "saw", 6000 }, { "noise", 4000 } };
-  for (int i = 0; i < 3; ++i) {
-    Module m(chip, hex_file);
+  } settings[] = {
+    { "sine", "sine", 13800 },
+    { "saw", "sine", 13800 },
+    { "saw", "chrm.scl", 13800 },
+    { "noise", "sine", 9800 },
+  };
+  for (int i = 0; i < 4; ++i) {
+    Module m(chip, hex_file, CalibratedEeprom(DacModel{ 0.013, -14, 19 }));
     StartAndWatch(&m);
-    Set(&m, "AUDIO", "shape", limits[i].shape);
-    GoTo(&m, "FREQUENCY");
-    m.Run(900);
-    for (int j = 1; j <= 2; ++j) {
-      double frequency = limits[i].frequency * j / 2;
-      m.SetOscillator(INPUT_AUDIO, frequency);
-      m.Run(200);
-      m.InterruptLoad();
-      m.TakeLowestLevel(0);
-      m.TakeLowestLevel(1);
-      m.Run(1500);
-      PrintLoad(&m, limits[i].shape, frequency);
+    const char* shape = settings[i].shape;
+    Set(&m, "AUDIO", "shape", shape);
+    for (int heavy = 0; heavy < 2; ++heavy) {
+      if (heavy) {
+        // The slowest settings.
+        m.SetInput(INPUT_AUDIO, false);
+        Set(&m, "CV", "period", "10ms");
+        Set(&m, "CV", "mode", settings[i].mode);
+        Set(&m, "CV", "glide", "2ms");
+        Set(&m, "CLOCK", "tempo", "240");
+        Set(&m, "GATE", "period", "10ms");
+        Set(&m, "AUDIO", "sweep", "1s");
+        Set(&m, "ENVELOPE", "envel.", "trigger");
+        m.SetOscillator(INPUT_GATE, 5);
+      }
+      // The slowest page to draw.
+      GoTo(&m, "FREQUENCY");
+      m.Run(900);
+      for (int j = 1; j <= 2; ++j) {
+        double frequency = settings[i].frequency * j / 2;
+        m.SetOscillator(INPUT_AUDIO, frequency);
+        m.Run(200);
+        m.InterruptLoad();
+        m.TakeLowestLevel(0);
+        m.TakeLowestLevel(1);
+        m.Run(1500);
+        // Each step draws the whole screen again.
+        m.Turn(10, 16);
+        m.Turn(-10, 16);
+        CHECK(m.screen().find("too high") == std::string::npos, "%s",
+            m.screen().c_str());
+        PrintLoad(&m, shape, frequency);
+      }
+      CheckHealth(m, shape);
     }
-    CheckHealth(m, limits[i].shape);
+    m.SetInput(INPUT_GATE, false);
+    m.Press(BUTTON_CLOCK_OUT);
+    CHECK(m.leds() == 1, "%s", m.screen().c_str());
   }
 }
 

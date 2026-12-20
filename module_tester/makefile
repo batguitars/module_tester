@@ -30,6 +30,10 @@ LOCK           = 2f
 include module_tester/chip.mk
 include avrlib/makefile.mk
 
+# avrlib shares the code which saves the registers between all the functions. This
+# is smaller, but takes several percent of the CPU time.
+CXXFLAGS      += -mno-call-prologues
+
 # Firmware for the MIDI bootloader: "make syx". Replaces the rule of avrlib, which
 # needs Python 2.
 $(BUILD_DIR)%.syx: $(BUILD_DIR)%.hex

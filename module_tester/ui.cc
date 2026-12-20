@@ -40,6 +40,8 @@
 namespace module_tester {
 
 static const uint16_t kTitleDurationMs = 700;
+// How long the screen can wait for the output buffers.
+static const uint16_t kMaxDrawDelayMs = 100;
 // The sub-pages which are only passed through are not saved.
 static const uint16_t kSavePageDelayMs = 2000;
 
@@ -785,7 +787,14 @@ void Ui::DoEvents() {
     redraw = true;
   }
 
-  if (queue_.idle_time_ms() > 50 && page_ >= UI_PAGE_AUDIO_IN) {
+  // When there is not enough CPU time, the screen waits: a slower screen is
+  // better than gaps in the outputs.
+  static bool redraw_pending = false;
+  static uint32_t redraw_time = 0;
+  bool buffers_full = signal_generator.buffers_full();
+
+  if (page_ >= UI_PAGE_AUDIO_IN &&
+      queue_.idle_time_ms() > (buffers_full ? 50 : 50 + kMaxDrawDelayMs)) {
     // Redraw measurement page at 10 Hz, one line at a time: redrawing the whole
     // screen could take too much time when the audio input is busy.
     static uint8_t line = 0;
@@ -796,7 +805,13 @@ void Ui::DoEvents() {
     }
   }
   
-  if (redraw) {
+  if (redraw && !redraw_pending) {
+    redraw_pending = true;
+    redraw_time = milliseconds();
+  }
+  if (redraw_pending &&
+      (buffers_full || milliseconds() - redraw_time > kMaxDrawDelayMs)) {
+    redraw_pending = false;
     display.Clear();
     RedrawScreen();
   }

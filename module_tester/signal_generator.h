@@ -302,6 +302,51 @@ enum SignalGeneratorParameter {
   SG_PRM_RESET_CONFIRM,
 };
 
+// Same as avrlib::RingBuffer, but a group of samples can be written directly in
+// the buffer. Storing the position after each sample takes too much time.
+template<typename Specs>
+class SampleBuffer {
+ public:
+  enum { size = Specs::buffer_size };
+
+  static inline uint8_t writable() {
+    return (read_ptr_ - write_ptr_ - 1) & (size - 1);
+  }
+  // The caller must write samples at this address, then call Commit(). They must
+  // not go past the end of the buffer.
+  static inline uint16_t* write_position() { return &buffer_[write_ptr_]; }
+  static inline void Commit(uint8_t num_samples) {
+    // The samples must be in memory before the interrupt can read them.
+    __asm__ __volatile__ ("" : : : "memory");
+    write_ptr_ = (write_ptr_ + num_samples) & (size - 1);
+  }
+  // Number of samples before the end of the buffer.
+  static inline uint8_t until_end() { return size - write_ptr_; }
+  // Writes a sample after the position, which the interrupt can't read yet.
+  static inline void Poke(uint8_t offset, uint16_t value) {
+    buffer_[(write_ptr_ + offset) & (size - 1)] = value;
+  }
+  static inline void Overwrite(uint16_t value) {
+    *write_position() = value;
+    Commit(1);
+  }
+  static inline uint16_t ImmediateRead() {
+    uint8_t r = read_ptr_;
+    uint16_t result = buffer_[r];
+    read_ptr_ = (r + 1) & (size - 1);
+    return result;
+  }
+
+ private:
+  static uint16_t buffer_[size];
+  static volatile uint8_t read_ptr_;
+  static volatile uint8_t write_ptr_;
+};
+
+template<typename T> volatile uint8_t SampleBuffer<T>::read_ptr_ = 0;
+template<typename T> volatile uint8_t SampleBuffer<T>::write_ptr_ = 0;
+template<typename T> uint16_t SampleBuffer<T>::buffer_[];
+
 struct AudioBufferSpecs {
   typedef uint16_t Value;
   enum {
@@ -401,9 +446,6 @@ struct SignalGeneratorState {
   AdStage ad_stage;
   uint16_t ad_level;
   uint16_t ad_decay_phase;
-  // Amplitude ramp for the current audio block, as 16.16 fixed point.
-  uint32_t amplitude;
-  int32_t amplitude_increment;
   
   uint16_t clock_prescaler;
   uint8_t trigger_count;
@@ -420,6 +462,12 @@ class SignalGenerator {
   
   static void Init();
   static void Render();
+  // Whether there is no room for another block: true after Render(), unless it
+  // is late.
+  static bool buffers_full() {
+    return audio_buffer_.writable() < kAudioBlockSize &&
+        cv_buffer_.writable() < kCvBlockSize;
+  }
   
   static uint16_t ReadAudioSample() {
     return audio_buffer_.ImmediateRead();
@@ -531,6 +579,10 @@ class SignalGenerator {
   static void RenderClock();
   static void RenderGate();
   static void RenderCv();
+  static void OnCvStep(uint8_t i, uint32_t phase);
+  template<uint8_t mode>
+  static void RenderLfo(int16_t minimum, uint16_t span);
+  static int16_t ExtrapolateCalibration(int16_t level);
   static void RenderTest();
   static void CalibrateCv();
   static void UpdateCalibrationCode(uint8_t point);
@@ -540,6 +592,7 @@ class SignalGenerator {
   static void UpdateAdEnvelope(bool trigger);
   static uint16_t EnvelopeLevel(uint16_t phase);
   static void PrepareAmplitude();
+  static uint8_t NumAudioGroups(uint8_t num_samples);
   static void UpdateSweep();
   static bool NextGateStep();
   static uint16_t GatePulseLength(uint32_t interval);
@@ -549,7 +602,7 @@ class SignalGenerator {
   static const prog_uint8_t* ScaleTable(uint8_t* size);
   static int16_t QuantizeNote(uint8_t note);
   static void ApplyGlide();
-  static uint16_t DitherCvCode(int16_t code_times_8);
+  static uint16_t DitherCvCode(int16_t code_times_8, uint8_t* error);
   static void RenderAudioBandLimited();
   static void RenderAudioSine();
   static void RenderAudioNoise();
@@ -566,8 +619,8 @@ class SignalGenerator {
   static SignalGeneratorSettings data_;
   static SignalGeneratorState state_;
   
-  static avrlib::RingBuffer<AudioBufferSpecs> audio_buffer_;
-  static avrlib::RingBuffer<CvBufferSpecs> cv_buffer_;
+  static SampleBuffer<AudioBufferSpecs> audio_buffer_;
+  static SampleBuffer<CvBufferSpecs> cv_buffer_;
   
   static uint16_t pitch_bend_;
   static uint8_t modulation_;
