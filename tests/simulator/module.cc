@@ -48,6 +48,7 @@ Module::Module(const std::string& chip, const std::string& hex_file,
       lcd_address_(0), buttons_(0xff), button_register_(0xff),
       led_register_(0), leds_(0), interrupt_counter_(0), num_resets_(0),
       num_spi_errors_(0), num_missed_interrupts_(0), num_underruns_(0),
+      smallest_margin_(100),
       load_start_(0), interrupt_cycles_(0) {
   memset(lcd_, ' ', sizeof(lcd_));
   avr_ = avr_make_mcu_by_name(chip.c_str());
@@ -373,6 +374,10 @@ void Module::OnDacInterrupt() {
         b.lowest_level = level;
       }
       num_underruns_ += level == 0;
+      int margin = 100 * level / b.size;
+      if (margin < smallest_margin_) {
+        smallest_margin_ = margin;
+      }
     }
   }
   ++interrupt_counter_;

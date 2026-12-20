@@ -71,6 +71,9 @@ void CheckHealth(const Module& m, const char* when) {
   CHECK(m.num_missed_interrupts() == 0, "%s: %d", when,
       m.num_missed_interrupts());
   CHECK(m.num_underruns() == 0, "%s: %d", when, m.num_underruns());
+  // The exact timing changes with each version: not too close to a gap.
+  CHECK(m.smallest_margin() >= 10, "%s: buffers at %d%%", when,
+      m.smallest_margin());
 }
 
 std::vector<uint8_t> CalibratedEeprom(const DacModel& dac) {

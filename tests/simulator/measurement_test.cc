@@ -223,9 +223,8 @@ static void TestTuner() {
   };
   Module m(chip, hex_file);
   Start(&m);
-  // The computations after the last note can take too long for the buffer of the
-  // CV, for one sample. The CV is then held at 2V, so nothing changes.
-  WatchBuffers(&m, false);
+  // Also during the computations after the last note.
+  WatchBuffers(&m);
   GoTo(&m, "TUNER");
   for (int i = 0; i < 3; ++i) {
     double error = vcos[i].cents_per_volt;
@@ -274,13 +273,16 @@ static void TestTuner() {
     }
     CHECK(m.line(0).find("tune off") == 1, "%s", m.screen().c_str());
   }
+  int audio_level = m.TakeLowestLevel(0);
+  printf("  lowest buffer levels: audio %d/127, CV %d/31\n", audio_level,
+      m.TakeLowestLevel(1));
   CheckHealth(m, "tuner");
 }
 
 static void TestTunerProblems() {
   Module m(chip, hex_file);
   Start(&m);
-  WatchBuffers(&m, false);
+  WatchBuffers(&m);
   GoTo(&m, "TUNER");
   m.SelectLine("tune");
   m.Click();

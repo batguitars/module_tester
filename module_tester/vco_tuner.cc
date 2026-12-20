@@ -234,6 +234,7 @@ void VcoTuner::Tick() {
     return;
   }
   float pitch = (1200.0f / 0.69314718f) * logf(frequency);
+  signal_generator.Render();
   ++num_readings_;
   if (mode_ == VCO_TUNER_DRIFT) {
     OnMeasurement(steady ? VCO_TUNER_OK : VCO_TUNER_UNSTABLE, pitch);
@@ -304,6 +305,8 @@ void VcoTuner::Analyze(float drift, uint32_t duration) {
   worst_error_ = 0.0f;
   worst_point_ = kReferencePoint;
   for (uint8_t i = 0; i < kNumTuningPoints; ++i) {
+    // All of this takes longer than the output buffers last.
+    signal_generator.Render();
     if (status_[i] != VCO_TUNER_OK) {
       continue;
     }
@@ -320,6 +323,7 @@ void VcoTuner::Analyze(float drift, uint32_t duration) {
     sum_xx += x * x;
     sum_xy += x * y;
   }
+  signal_generator.Render();
   analyzed_ = n >= kMinAnalysisPoints;
   if (analyzed_) {
     scale_error_ = (n * sum_xy - sum_x * sum_y) /

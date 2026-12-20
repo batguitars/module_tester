@@ -147,6 +147,8 @@ class Module {
   void WatchBuffer(uint16_t read_ptr, uint16_t write_ptr, uint8_t size,
                    int period);
   int num_underruns() const { return num_underruns_; }
+  // Lowest level of any buffer, in percent, since the beginning.
+  int smallest_margin() const { return smallest_margin_; }
   // Lowest number of samples in this buffer, since the last call.
   int TakeLowestLevel(int index);
   // Share of the CPU time used by all the interrupts, since the last call.
@@ -254,6 +256,7 @@ class Module {
   int num_spi_errors_;
   int num_missed_interrupts_;
   int num_underruns_;
+  int smallest_margin_;
   uint64_t load_start_;
   uint64_t interrupt_cycles_;
 };
