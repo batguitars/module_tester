@@ -36,7 +36,9 @@ CXXFLAGS      += -mno-call-prologues
 
 # Version and chip shown at power-on. The version is the git tag, for example
 # "v1.2", then "+5" if there are 5 more commits, and "*" if some files are
-# modified. The file is only written when it changes, to not compile again.
+# modified. The file is only written when it changes, to not compile again. No
+# temporary file in this directory: make would see a change, and start again
+# forever.
 FIRMWARE_VERSION := $(shell git describe --tags --match 'v*' --always --dirty='*' \
 			2>/dev/null | sed -E 's/-([0-9]+)-g[0-9a-f]+/+\1/')
 ifeq ($(FIRMWARE_VERSION),)
@@ -44,12 +46,10 @@ FIRMWARE_VERSION := unknown
 endif
 CPPFLAGS      += -I$(BUILD_DIR)
 $(shell mkdir -p $(BUILD_DIR); \
-	printf '\043define FIRMWARE_VERSION "%s"\n\043define CHIP_NAME "%s"\n' \
-		'$(FIRMWARE_VERSION)' '$(shell echo $(CHIP) | tr p P)' \
-		> $(BUILD_DIR)version.tmp; \
-	cmp -s $(BUILD_DIR)version.tmp $(BUILD_DIR)version.h || \
-		cp $(BUILD_DIR)version.tmp $(BUILD_DIR)version.h; \
-	rm -f $(BUILD_DIR)version.tmp)
+	text=$$(printf '\043define FIRMWARE_VERSION "%s"\n\043define CHIP_NAME "%s"' \
+		'$(FIRMWARE_VERSION)' '$(shell echo $(CHIP) | tr p P)'); \
+	[ "$$text" = "$$(cat $(BUILD_DIR)version.h 2>/dev/null)" ] || \
+		printf '%s\n' "$$text" > $(BUILD_DIR)version.h)
 
 # Firmware for the MIDI bootloader: "make syx". Replaces the rule of avrlib, which
 # needs Python 2.

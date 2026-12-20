@@ -43,6 +43,7 @@ jobs:
         run: make -f tests/makefile
 
       - name: Build the firmware and the bootloader
+        timeout-minutes: 10
         run: |
           for chip in 644 644p; do
             make CHIP=$chip all syx
