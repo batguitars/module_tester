@@ -7,8 +7,10 @@ Outputs: clock, gate, CV (-5V to +5V) and audio. Inputs: gate, audio and MIDI.
 **Pages.** Each of the six buttons selects a page. Press the button of the current page
 again for its next sub-page; after the last one, it goes back to the first. The title,
 for example `TUNER 2/4`, is shown for a short time. Each page opens at the sub-page and
-line where you left it. At power-on, the module opens the last sub-page that was shown
-for more than 2 seconds.
+line where you left it. At power-on, the module shows the version of the firmware and
+the type of its chip for 1.5 seconds (press a button or turn the encoder to skip this),
+then opens the last sub-page that was shown for more than 2 seconds. The outputs start
+at once.
 
 | Button | Sub-pages |
 |---|---|

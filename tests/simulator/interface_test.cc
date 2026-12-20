@@ -122,7 +122,7 @@ static const struct {
 // Helpers ---------------------------------------------------------------------
 
 void Start(Module* m) {
-  m->Run(1600);
+  m->Run(3100);
   CHECK(m->line(0) == ">tempo       120", "%s", m->screen().c_str());
 }
 
@@ -489,7 +489,7 @@ static void TestRandomActions() {
   m.WaitUntilSaved();
   // What was saved is valid.
   Module restarted(chip, hex_file, m.eeprom());
-  restarted.Run(1600);
+  restarted.Run(3100);
   CHECK(restarted.screen().find_first_not_of(" |") != std::string::npos,
       "blank");
   CheckHealth(restarted, "restart after random actions");

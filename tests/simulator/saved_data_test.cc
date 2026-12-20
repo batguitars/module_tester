@@ -25,8 +25,8 @@ static const DacModel ideal_dac = { 0, 0, 0 };
 // Helpers ---------------------------------------------------------------------
 
 static bool WaitForStart(Module* m) {
-  // The title of the first page, then its lines.
-  m->Run(1600);
+  // The boot screen, the title of the first page, then its lines.
+  m->Run(3100);
   CHECK(m->screen().find_first_not_of(" |") != std::string::npos, "blank");
   return m->num_resets() == 0;
 }

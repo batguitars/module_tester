@@ -18,6 +18,52 @@ static void TestStartup() {
   CheckHealth(m, "startup");
 }
 
+// Name, version and chip, for 1.5s.
+static void TestBootScreen() {
+  std::string name = chip == "atmega644p" ? "644P" : " 644";
+  {
+    Module m(chip, hex_file);
+    CHECK(m.WaitForText("Forestcaver 2026"), "%s", m.screen().c_str());
+    m.Run(50);
+    std::string version = m.line(1);
+    printf("  %s\n", m.screen().c_str());
+    CHECK(version.size() == 16 && version[0] != ' ' &&
+        version.substr(11) == " " + name, "%s", version.c_str());
+    // The outputs don't wait.
+    m.ClearDacWords();
+    m.Run(1000);
+    CHECK(m.dac_words().size() > 48000, "%d", int(m.dac_words().size()));
+    CHECK(m.line(0) == "Forestcaver 2026", "%s", m.screen().c_str());
+    CHECK(m.line(1) == version, "%s", m.screen().c_str());
+    m.Run(600);
+    CHECK(m.line(0) == "CLOCK        1/3", "%s", m.screen().c_str());
+    m.Run(800);
+    CHECK(m.line(0) == ">tempo       120", "%s", m.screen().c_str());
+    CheckHealth(m, "boot screen");
+  }
+  // A button opens its page at once. The encoder only skips the boot screen.
+  for (int i = 0; i < 3; ++i) {
+    Module m(chip, hex_file);
+    CHECK(m.WaitForText("Forestcaver 2026"), "%s", m.screen().c_str());
+    m.Run(100);
+    if (i == 0) {
+      m.Press(BUTTON_CV_OUT);
+    } else if (i == 1) {
+      m.Click();
+    } else {
+      m.Turn(1);
+    }
+    m.Run(100);
+    CHECK(m.line(0) == (i ? "CLOCK        1/3" : "CV           1/3"),
+        "%d: %s", i, m.screen().c_str());
+    m.Run(800);
+    CHECK(m.line(0) == (i ? ">tempo       120" : m.line(0)),
+        "%d: %s", i, m.screen().c_str());
+    CHECK(m.line(0)[0] == '>', "%d: %s", i, m.screen().c_str());
+    CheckHealth(m, "skipped boot screen");
+  }
+}
+
 static void TestDacWords() {
   Module m(chip, hex_file);
   CHECK(m.WaitForText(">tempo"), "%s", m.screen().c_str());
@@ -162,6 +208,7 @@ static void TestCpuTime() {
 
 const Test basic_tests[] = {
   { "startup", TestStartup },
+  { "boot screen", TestBootScreen },
   { "DAC words", TestDacWords },
   { "buttons", TestButtons },
   { "encoder switch", TestEncoderSwitch },

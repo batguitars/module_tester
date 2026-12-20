@@ -77,7 +77,7 @@ class Module {
 
   void Run(double ms);
   // Runs until this text is on the screen. Returns false after the timeout.
-  bool WaitForText(const std::string& text, double timeout_ms = 2000);
+  bool WaitForText(const std::string& text, double timeout_ms = 3500);
 
   void Press(Button button, double ms = 40);
   void Click();

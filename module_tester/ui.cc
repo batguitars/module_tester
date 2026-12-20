@@ -36,10 +36,13 @@
 #include "module_tester/settings_storage.h"
 #include "module_tester/signal_generator.h"
 #include "module_tester/vco_tuner.h"
+// Written by the makefile.
+#include "version.h"
 
 namespace module_tester {
 
 static const uint16_t kTitleDurationMs = 700;
+static const uint16_t kBootScreenDurationMs = 1500;
 // How long the screen can wait for the output buffers.
 static const uint16_t kMaxDrawDelayMs = 100;
 // The sub-pages which are only passed through are not saved.
@@ -105,6 +108,7 @@ int8_t Ui::sub_page_scrolling_[UI_SUB_PAGE_LAST];
 const prog_char* Ui::message_;
 bool Ui::title_visible_;
 uint32_t Ui::title_time_;
+bool Ui::boot_screen_visible_;
 bool Ui::gate_;
 UiPage Ui::page_;
 SubPageInfo Ui::page_info_;
@@ -134,6 +138,7 @@ void Ui::Init() {
   uint8_t sub_page = settings_storage.LoadPage();
   ChangeSubPage(
       sub_page < UI_SUB_PAGE_LAST ? sub_page : UI_SUB_PAGE_CLOCK);
+  boot_screen_visible_ = true;
   display.Clear();
   lcd.SetCustomCharMapRes(&chr_special_characters[0], 7, 1);
   RedrawScreen();
@@ -453,7 +458,21 @@ void Ui::RedrawTitle() {
 }
 
 /* static */
+void Ui::RedrawBootScreen() {
+  char line_buffer[kLcdWidth + 1];
+  strcpy_P(line_buffer, PSTR("Forestcaver 2026"));
+  display.Print(0, line_buffer);
+  // Version on the left, cut if it is too long, and chip on the right.
+  sprintf_P(line_buffer, PSTR("%-12.11s%4s"), FIRMWARE_VERSION, CHIP_NAME);
+  display.Print(1, line_buffer);
+}
+
+/* static */
 void Ui::RedrawScreen() {
+  if (boot_screen_visible_) {
+    RedrawBootScreen();
+    return;
+  }
   if (title_visible_) {
     RedrawTitle();
     return;
@@ -691,6 +710,7 @@ void Ui::ChangeSubPage(uint8_t sub_page) {
 void Ui::ShowMessage(const prog_char* message) {
   // NULL shows the title.
   message_ = message;
+  boot_screen_visible_ = false;
   title_visible_ = true;
   title_time_ = milliseconds();
 }
@@ -753,6 +773,14 @@ void Ui::DoEvents() {
   while (queue_.available()) {
     Event e = queue_.PullEvent();
     queue_.Touch();
+    redraw = true;
+    
+    if (boot_screen_visible_ && e.control_type != CONTROL_SWITCH) {
+      // The encoder only skips the boot screen: the line it would change is not
+      // visible yet.
+      ShowMessage(NULL);
+      continue;
+    }
     
     switch (e.control_type) {
       case CONTROL_ENCODER_CLICK:
@@ -769,7 +797,6 @@ void Ui::DoEvents() {
         OnPageButton(static_cast<UiPage>(e.control_id));
         break;
     }
-    redraw = true;
   }
   UpdateCalibrationMode();
 
@@ -777,7 +804,14 @@ void Ui::DoEvents() {
     settings_storage.RequestSavePage(sub_page_);
   }
 
-  if (title_visible_ && milliseconds() - title_time_ > kTitleDurationMs) {
+  if (boot_screen_visible_) {
+    if (milliseconds() - title_time_ > kBootScreenDurationMs) {
+      // Then the title of the page.
+      ShowMessage(NULL);
+      redraw = true;
+    }
+  } else if (title_visible_ &&
+      milliseconds() - title_time_ > kTitleDurationMs) {
     title_visible_ = false;
     redraw = true;
   }

@@ -46,7 +46,7 @@ static void Send(Module* m, const Bytes& syx) {
 }
 
 static void CheckUpdated(Module* m, const Bytes& expected) {
-  CHECK(m->WaitForText(">tempo       120", 3000), "%s", m->screen().c_str());
+  CHECK(m->WaitForText(">tempo       120", 4500), "%s", m->screen().c_str());
   // The end of the last page is filled with 0xff.
   Bytes flash = m->flash();
   int num_different = 0;

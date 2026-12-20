@@ -29,6 +29,9 @@ jobs:
               libsimavr-dev libelf-dev python3
 
       - uses: actions/checkout@v7
+        with:
+          # All the commits and tags: the version is shown at power-on.
+          fetch-depth: 0
 
       - name: Get avrlib
         run: |
@@ -44,6 +47,13 @@ jobs:
           for chip in 644 644p; do
             make CHIP=$chip all syx
             make -f bootloader/makefile CHIP=$chip
+          done
+
+      - name: Check the version of a release
+        if: github.ref_type == 'tag'
+        run: |
+          for chip in 644 644p; do
+            grep -F "\"$GITHUB_REF_NAME\"" build/module_tester_$chip/version.h
           done
 
       - name: Check the size

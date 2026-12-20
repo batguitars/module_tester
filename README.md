@@ -97,6 +97,9 @@ To build the code and flash a blank chip (add `CHIP=644p` for a 644P):
 
     make -f module_tester/makefile bootstrap
 
+The version shown at power-on is the git tag: `v1.2+5` is 5 commits after `v1.2`, and a
+`*` means that some files were modified.
+
 ## Tests and releases
 
 The tests of the CV output run on a PC, without the module:
@@ -105,7 +108,7 @@ The tests of the CV output run on a PC, without the module:
 
 The complete firmware can be tested too, in a simulator ([simavr](https://github.com/buserror/simavr)):
 
-- startup, screen, buttons, words sent to the DAC, fixed voltages and CPU time;
+- startup, version, screen, buttons, words sent to the DAC, fixed voltages and CPU time;
 - all the pages and values, editing, and the encoder;
 - the outputs: clock, gate, CV, audio and envelopes, and their control by MIDI;
 - the inputs: frequency, VCO tuner (with a simulated VCO), drift, pulses, delay, cable
