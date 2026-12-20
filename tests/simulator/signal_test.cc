@@ -253,6 +253,21 @@ static void TestClock() {
           swings[i]);
     }
   }
+  // Swing does not change the tempo, even by a fraction of a sample per pulse.
+  Set(&m, "CLOCK", "tempo", "240");
+  Set(&m, "CLOCK", "resol.", "24 ppqn");
+  Set(&m, "CLOCK", "pulse", "1ms");
+  for (int swing = 50; swing <= 75; swing += 5) {
+    sprintf(when, "%d", swing);
+    Set(&m, "CLOCK", "swing", when);
+    std::vector<Pulse> pulses = RecordPulses(&m, OUTPUT_CLOCK, 10000);
+    int pairs = (pulses.size() - 1) / 2;
+    CHECK(pairs > 470, "%d", pairs);
+    double pair = (pulses[2 * pairs].time - pulses[0].time) / pairs;
+    double error = 100 * (2 * 60000.0 / 240 / 24 / pair - 1);
+    printf("  swing %d: tempo %+.4f%%\n", swing, error);
+    CHECK(fabs(error) < 0.005, "swing %d: tempo %+.4f%%", swing, error);
+  }
   CheckHealth(m, "clock");
 }
 

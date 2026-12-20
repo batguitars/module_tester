@@ -107,15 +107,11 @@ void FrequencyCounter::PrintUnit(
     // This is slow: keep the output buffers full.
     signal_generator.Render();
     float integral_part = roundf(midi_note);
-    int16_t integral_part_int = static_cast<uint16_t>(integral_part);
-    if (integral_part_int > 127) {
-      integral_part_int = 127;
-    } else if (integral_part_int < 0) {
-      integral_part_int = 0;
-    }
-    Parameter::PrintNote(integral_part_int, note);
-    int16_t cents = static_cast<int16_t>(100.0 * (midi_note - integral_part));
-    if (frequency) {
+    // No signal, or not a MIDI note: below 8Hz or above 12.9kHz.
+    if (integral_part >= 0.0f && integral_part <= 127.0f) {
+      Parameter::PrintNote(static_cast<uint8_t>(integral_part), note);
+      int16_t cents = static_cast<int16_t>(
+          100.0 * (midi_note - integral_part));
       sprintf(buffer, "note%s %+d", note, cents);
     } else {
       sprintf(buffer, "note----");

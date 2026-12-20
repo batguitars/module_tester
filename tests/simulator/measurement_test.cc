@@ -24,7 +24,13 @@ static std::string Read(Module* m, const std::string& name) {
   if (row < 0) {
     return "";
   }
-  std::string text = m->line(row).substr(1 + name.size());
+  // Not while the display is being updated.
+  std::string line;
+  for (int i = 0; i < 5 && line != m->line(row); ++i) {
+    line = m->line(row);
+    m->Run(20);
+  }
+  std::string text = line.substr(1 + name.size());
   size_t start = text.find_first_not_of(' ');
   return start == std::string::npos ? "" : text.substr(start);
 }
@@ -52,8 +58,10 @@ static void TestFrequency() {
     double frequency;
     const char* note;
   } signals[] = {
-    { 5, NULL }, { 27.5, "A0 +0" }, { 100, NULL }, { 261.63, "C4 +0" },
+    { 5, "----" }, { 7.9, "----" }, { 27.5, "A0 +0" }, { 100, NULL }, { 261.63, "C4 +0" },
     { 440, "A4 +0" }, { 445, "A4 +19" }, { 1234.56, NULL }, { 9000, NULL },
+    // The last MIDI note is G9, 12543.85Hz.
+    { 12700, "G9 +21" }, { 13200, "----" }, { 13700, "----" },
   };
   Module m(chip, hex_file);
   StartAndWatch(&m);

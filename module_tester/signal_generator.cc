@@ -513,6 +513,16 @@ void SignalGenerator::RenderClock() {
     if (clock_phase.value < increment) {
       state_.clock_swing_half ^= 1;
       increment = state_.clock_swing_increment[state_.clock_swing_half];
+      uint8_t swing = data_.clock_swing;
+      if (swing != 50) {
+        // What is left of the phase is a fraction of a sample, at the speed of
+        // the previous half: without this, the tempo is a bit too fast. It is
+        // below the previous increment, so there is no overflow.
+        uint8_t other = 100 - swing;
+        clock_phase.value = state_.clock_swing_half ?
+            clock_phase.value * swing / other :
+            clock_phase.value * other / swing;
+      }
       RaiseClockPulse();
     }
     if (DecreaseClockPulse()) {

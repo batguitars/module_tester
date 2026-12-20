@@ -211,7 +211,8 @@ when a trim is saved.
 
 The first line shows the frequency, the note and cents, or the interval between the last
 two notes in cents: click on it and turn to choose. The second line shows the note (or the frequency, if the note
-is already on the first line). `too high` means that the signal is above 14kHz (10kHz
+is already on the first line). The note is `----` when there is no signal, and outside of
+the MIDI range: below 8Hz or above 12.9kHz. `too high` means that the signal is above 14kHz (10kHz
 when the audio output is noise). It is then ignored, so that it does not disturb the
 outputs, until it is below 12kHz (8kHz).
 
