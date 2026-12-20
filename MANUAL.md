@@ -7,10 +7,10 @@ Outputs: clock, gate, CV (-5V to +5V) and audio. Inputs: gate, audio and MIDI.
 **Pages.** Each of the six buttons selects a page. Press the button of the current page
 again for its next sub-page; after the last one, it goes back to the first. The title,
 for example `TUNER 2/4`, is shown for a short time. Each page opens at the sub-page and
-line where you left it. At power-on, the module shows the version of the firmware and
-the type of its chip for 1.5 seconds (press a button or turn the encoder to skip this),
-then opens the last sub-page that was shown for more than 2 seconds. The outputs start
-at once.
+line where you left it. At power-on, the module shows `Forestcaver 2026`, the version
+of the firmware and the type of its chip (`644` or `644P`) for 1.5 seconds. Press a
+button or turn the encoder to skip this. It then opens the last sub-page that was shown
+for more than 2 seconds. The outputs start at once.
 
 | Button | Sub-pages |
 |---|---|
@@ -38,6 +38,10 @@ settings are saved when you finish. Turn faster to change `tempo`, `divide`, the
 
 - the button of the current page cancels (`CANCELLED`): the previous value is restored;
 - the button of another page keeps the value, as a click does.
+
+**Busy module.** With a fast signal on the audio input and the slowest settings (short
+periods, glide, sweep, envelope), the screen can be updated a little later: the outputs
+come first, and never stop.
 
 **Unused lines.** `--` instead of a value means that it has no effect with the other
 settings: for example the `level` of the CV output when `mode` is not `fixed`. It can
@@ -210,11 +214,13 @@ when a trim is saved.
 ### FREQUENCY
 
 The first line shows the frequency, the note and cents, or the interval between the last
-two notes in cents: click on it and turn to choose. The second line shows the note (or the frequency, if the note
-is already on the first line). The note is `----` when there is no signal, and outside of
-the MIDI range: below 8Hz or above 12.9kHz. `too high` means that the signal is above 14kHz (10kHz
-when the audio output is noise). It is then ignored, so that it does not disturb the
-outputs, until it is below 12kHz (8kHz).
+two notes in cents: click on it and turn to choose. The second line shows the note (or
+the frequency, if the note is already on the first line). The note is `----` when there
+is no signal, and outside of the MIDI range: below 8Hz or above 12.9kHz.
+
+`too high` means that the signal is above 14kHz (10kHz when the audio output is noise).
+It is then ignored, so that it does not disturb the outputs, until it is below 12kHz
+(8kHz).
 
 ### TUNER and POINTS
 
