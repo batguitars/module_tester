@@ -95,17 +95,18 @@ class FrequencyCounter {
   // edges, modulation...
   static float Frequency(bool* steady);
 
- private:
-  static void PrintUnit(uint8_t unit, char* buffer, uint8_t width);
-
-  static FrequencyCounterSettings data_;
-   
+  // Also used by the assembly code of the interrupt.
   static uint32_t interval_;
   static uint32_t current_interval_;
   static uint16_t num_measurements_;
   static uint16_t current_num_measurements_;
   static volatile bool overloaded_;
   static volatile bool track_spread_;
+
+ private:
+  static void PrintUnit(uint8_t unit, char* buffer, uint8_t width);
+
+  static FrequencyCounterSettings data_;
   // Shortest and longest periods of the measurement.
   static uint32_t shortest_;
   static uint32_t longest_;

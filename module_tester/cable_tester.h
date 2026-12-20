@@ -75,12 +75,14 @@ class CableTester {
     }
   }
 
+  // Also used by the assembly code of the audio input interrupt.
+  static volatile bool running_;
+
  private:
   static void OnEdge(CableTesterInput* input, uint32_t period);
   static void CheckTimeout(CableTesterInput* input);
   static void PrintFound(const CableTesterInput& input, char* buffer);
 
-  static volatile bool running_;
   static CableTesterInput gate_;
   static CableTesterInput audio_;
 

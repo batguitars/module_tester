@@ -117,8 +117,12 @@ static inline void SetInputCapture(bool enabled) {
   }
 }
 
-ISR(TIMER1_CAPT_vect) {
-  static uint16_t previous_time = 0;
+static uint16_t previous_time;
+
+// Complete handling of an edge on the audio input. Called by the interrupt below,
+// which saves fewer registers.
+extern "C" void __vector_capture_slow() __attribute__((signal, used));
+void __vector_capture_slow() {
   uint16_t current_time = ICR1;
   uint8_t overflows = num_overflows;
   if ((TIFR1 & _BV(TOV1)) && !(current_time & 0x8000)) {
@@ -153,6 +157,119 @@ ISR(TIMER1_CAPT_vect) {
   } else {
     cable_tester.OnAudioEdge(interval);
   }
+}
+
+// Most edges only add an interval to the measurement: this takes less than half
+// of the time, which is needed for a 14kHz signal with the slowest settings. The
+// other cases jump to the complete version above, before anything is changed:
+// an overflow of the timer (pending, or since the last edge), an overloaded
+// input, too many edges, the VCO tuner (track_spread_) and the cable test.
+ISR(TIMER1_CAPT_vect, ISR_NAKED) {
+  asm volatile(
+    "push r24"                        "\n\t"
+    "in r24, __SREG__"                "\n\t"
+    "push r24"                        "\n\t"
+    "push r25"                        "\n\t"
+    "push r26"                        "\n\t"
+    "push r27"                        "\n\t"
+    "sbic %[tifr], %[tov]"            "\n\t"
+    "rjmp 9f"                         "\n\t"
+    "lds r24, %[overflows]"           "\n\t"
+    "lds r25, %[overloaded]"          "\n\t"
+    "or r24, r25"                     "\n\t"
+    "lds r25, %[spread]"              "\n\t"
+    "or r24, r25"                     "\n\t"
+    "lds r25, %[cable]"               "\n\t"
+    "or r24, r25"                     "\n\t"
+    "breq 2f"                         "\n\t"
+    "rjmp 9f"                         "\n\t"
+    "2:"                              "\n\t"
+    "lds r24, %[edges]"               "\n\t"
+    "inc r24"                         "\n\t"
+    "lds r25, %[max_edges]"           "\n\t"
+    "cp r24, r25"                     "\n\t"
+    "brlo 3f"                         "\n\t"
+    "rjmp 9f"                         "\n\t"
+    "3:"                              "\n\t"
+    // Nothing is changed before this.
+    "sts %[edges], r24"               "\n\t"
+    // interval = ICR1 - previous_time. The low byte must be read first.
+    "lds r26, %[icr]"                 "\n\t"
+    "lds r27, %[icr]+1"               "\n\t"
+    "lds r24, %[previous]"            "\n\t"
+    "lds r25, %[previous]+1"          "\n\t"
+    "sts %[previous], r26"            "\n\t"
+    "sts %[previous]+1, r27"          "\n\t"
+    "sub r26, r24"                    "\n\t"
+    "sbc r27, r25"                    "\n\t"
+    // interval_ += interval. clr does not change the carry.
+    "lds r24, %[interval]"            "\n\t"
+    "add r24, r26"                    "\n\t"
+    "sts %[interval], r24"            "\n\t"
+    "lds r24, %[interval]+1"          "\n\t"
+    "adc r24, r27"                    "\n\t"
+    "sts %[interval]+1, r24"          "\n\t"
+    "clr r27"                         "\n\t"
+    "lds r24, %[interval]+2"          "\n\t"
+    "lds r25, %[interval]+3"          "\n\t"
+    "adc r24, r27"                    "\n\t"
+    "adc r25, r27"                    "\n\t"
+    "sts %[interval]+2, r24"          "\n\t"
+    "sts %[interval]+3, r25"          "\n\t"
+    // ++num_measurements_.
+    "lds r26, %[num]"                 "\n\t"
+    "lds r27, %[num]+1"               "\n\t"
+    "adiw r26, 1"                     "\n\t"
+    "sts %[num], r26"                 "\n\t"
+    "sts %[num]+1, r27"               "\n\t"
+    // A measurement lasts 0.1s or more: (F_CPU / 10) >> 16 is 30.
+    "sbiw r24, 30"                    "\n\t"
+    "brlo 1f"                         "\n\t"
+    "sts %[current_num], r26"         "\n\t"
+    "sts %[current_num]+1, r27"       "\n\t"
+    "lds r24, %[interval]"            "\n\t"
+    "sts %[current_interval], r24"    "\n\t"
+    "lds r24, %[interval]+1"          "\n\t"
+    "sts %[current_interval]+1, r24"  "\n\t"
+    "lds r24, %[interval]+2"          "\n\t"
+    "sts %[current_interval]+2, r24"  "\n\t"
+    "lds r24, %[interval]+3"          "\n\t"
+    "sts %[current_interval]+3, r24"  "\n\t"
+    "clr r24"                         "\n\t"
+    "sts %[interval], r24"            "\n\t"
+    "sts %[interval]+1, r24"          "\n\t"
+    "sts %[interval]+2, r24"          "\n\t"
+    "sts %[interval]+3, r24"          "\n\t"
+    "sts %[num], r24"                 "\n\t"
+    "sts %[num]+1, r24"               "\n\t"
+    "1:"                              "\n\t"
+    "pop r27"                         "\n\t"
+    "pop r26"                         "\n\t"
+    "pop r25"                         "\n\t"
+    "pop r24"                         "\n\t"
+    "out __SREG__, r24"               "\n\t"
+    "pop r24"                         "\n\t"
+    "reti"                            "\n\t"
+    "9:"                              "\n\t"
+    "pop r27"                         "\n\t"
+    "pop r26"                         "\n\t"
+    "pop r25"                         "\n\t"
+    "pop r24"                         "\n\t"
+    "out __SREG__, r24"               "\n\t"
+    "pop r24"                         "\n\t"
+    "jmp __vector_capture_slow"       "\n\t"
+    :
+    : [tifr] "I" (_SFR_IO_ADDR(TIFR1)), [tov] "I" (TOV1),
+      [icr] "i" (&ICR1), [overflows] "i" (&num_overflows),
+      [overloaded] "i" (&FrequencyCounter::overloaded_),
+      [spread] "i" (&FrequencyCounter::track_spread_),
+      [cable] "i" (&CableTester::running_),
+      [edges] "i" (&num_edges), [max_edges] "i" (&max_edges),
+      [previous] "i" (&previous_time),
+      [interval] "i" (&FrequencyCounter::interval_),
+      [num] "i" (&FrequencyCounter::num_measurements_),
+      [current_interval] "i" (&FrequencyCounter::current_interval_),
+      [current_num] "i" (&FrequencyCounter::current_num_measurements_));
 }
 
 ISR(TIMER1_OVF_vect) {
