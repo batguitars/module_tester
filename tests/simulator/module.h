@@ -100,6 +100,8 @@ class Module {
   // the other lines: '^' up, '_' down, '=' both. Other custom characters: '*'.
   std::string line(int row) const;
   std::string screen() const { return line(0) + "|" + line(1); }
+  // The bytes received by the LCD, without the replacement of line().
+  std::string raw_line(int row) const;
   uint8_t leds() const { return leds_; }
 
   // The words received by the DAC since ClearDacWords().
@@ -108,6 +110,9 @@ class Module {
   // Average CV output, as a voltmeter would see it, in mV.
   double MeasureCv(const DacModel& dac, double ms = 50);
 
+  // Level of the clock or gate output.
+  bool output_high(Output output) const { return output_high_[output]; }
+
   // CV output in volts, with an ideal DAC. Smoothed (0.5ms), as for a VCO.
   double cv() const { return cv_; }
 
@@ -115,6 +120,10 @@ class Module {
   const std::vector<Edge>& edges(Output output) const { return edges_[output]; }
   void ClearEdges() { edges_[0].clear(); edges_[1].clear(); }
   uint64_t cycle() const { return avr_->cycle; }
+  // RAM of the firmware, at an address from Symbol(): for the tests which
+  // can't wait for minutes.
+  uint32_t ReadRam32(uint16_t address) const;
+  void WriteRam32(uint16_t address, uint32_t value);
 
   // Signals on the inputs. Each of these replaces the previous one.
   void SetInput(Input input, bool high);
@@ -244,6 +253,7 @@ class Module {
   uint8_t lcd_high_nibble_;
   uint8_t lcd_address_;
   char lcd_[128];
+  char lcd_raw_[128];
 
   uint8_t buttons_;
   uint8_t button_register_;

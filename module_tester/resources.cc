@@ -128,6 +128,17 @@ static const prog_char str_click[] PROGMEM = "click";
 static const prog_char str_sure_[] PROGMEM = "sure?";
 static const prog_char str_chan_[] PROGMEM = "chan.";
 static const prog_char str_reset[] PROGMEM = "reset";
+static const prog_char str_saver[] PROGMEM = "saver";
+static const prog_char str_text[] PROGMEM = "text";
+static const prog_char str_anim_[] PROGMEM = "anim.";
+static const prog_char str_blank[] PROGMEM = "blank";
+static const prog_char str_delay[] PROGMEM = "delay";
+static const prog_char str_1min[] PROGMEM = "1min";
+static const prog_char str_2min[] PROGMEM = "2min";
+static const prog_char str_5min[] PROGMEM = "5min";
+static const prog_char str_10min[] PROGMEM = "10min";
+static const prog_char str_30min[] PROGMEM = "30min";
+static const prog_char str_1h[] PROGMEM = "1h";
 
 
 PROGMEM const prog_char* const string_table[] = {
@@ -266,6 +277,18 @@ PROGMEM const prog_char* const string_table[] = {
   str_sure_,
   str_chan_,
   str_reset,
+  str_saver,
+  str_text,
+  str_anim_,
+  str_blank,
+  str_off,
+  str_delay,
+  str_1min,
+  str_2min,
+  str_5min,
+  str_10min,
+  str_30min,
+  str_1h,
 };
 
 const prog_uint16_t lut_audio_midi_note[] PROGMEM = {

@@ -145,6 +145,14 @@ This takes about 20 minutes. On Debian:
     done
     make -f tests/makefile simulator
 
+The module can also be used in the simulator, on the screen of the terminal: the LCD, the
+LEDs and the outputs are shown, the keys `1` to `6` are the buttons, the arrows (or `a`
+and `d`) turn the encoder, and Enter clicks. `z` skips 1 hour without any action, to see
+the screensaver. The EEPROM is kept between runs in `build/tests/eeprom_644.bin`.
+
+    make CHIP=644
+    make -f tests/makefile screen CHIP=644
+
 GitHub runs them and builds the firmware for both chips on each push. To publish a
 release with the `.hex` files, push a version tag:
 

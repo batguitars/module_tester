@@ -47,10 +47,26 @@ static const uint16_t kBootScreenDurationMs = 1500;
 static const uint16_t kMaxDrawDelayMs = 100;
 // The sub-pages which are only passed through are not saved.
 static const uint16_t kSavePageDelayMs = 2000;
+// Time without any button or encoder event before the screensaver starts, in
+// minutes, for each value stored in the byte (see ScreensaverDelay).
+static const prog_uint8_t screensaver_delay_minutes[kNumScreensaverDelays]
+    PROGMEM = { 10, 30, 60, 1, 2, 5 };
+// The text of the screensaver moves by one column each time.
+static const uint16_t kScreensaverTextStepMs = 1000;
+// The wave of the animation moves by one column each time.
+static const uint16_t kScreensaverAnimationStepMs = 150;
+static const uint16_t kScreensaverRedrawMs = 50;
+
+// Height of each column of the wave, 0 to 5: one period of a sine.
+static const prog_uint8_t screensaver_wave[kLcdWidth] PROGMEM = {
+  3, 4, 5, 5, 5, 5, 4, 3, 2, 1, 0, 0, 0, 0, 1, 2
+};
+// The three heights of each line.
+static const prog_char screensaver_wave_characters[] PROGMEM = "_-'";
 
 static const prog_SubPageInfo sub_pages[UI_SUB_PAGE_LAST] PROGMEM = {
   { UI_PAGE_CLOCK_OUT, 5, PRM_CLOCK_TEMPO, "CLOCK" },
-  { UI_PAGE_CLOCK_OUT, 3, PRM_CLOCK_MIDI_MODE, "SETUP" },
+  { UI_PAGE_CLOCK_OUT, 5, PRM_CLOCK_MIDI_MODE, "SETUP" },
 
   { UI_PAGE_CLOCK_OUT, PRESETS_NUM_LINES, 0, "PRESETS" },
 
@@ -109,6 +125,8 @@ const prog_char* Ui::message_;
 bool Ui::title_visible_;
 uint32_t Ui::title_time_;
 bool Ui::boot_screen_visible_;
+bool Ui::screensaver_visible_;
+uint32_t Ui::input_time_;
 bool Ui::gate_;
 UiPage Ui::page_;
 SubPageInfo Ui::page_info_;
@@ -139,6 +157,7 @@ void Ui::Init() {
   ChangeSubPage(
       sub_page < UI_SUB_PAGE_LAST ? sub_page : UI_SUB_PAGE_CLOCK);
   boot_screen_visible_ = true;
+  input_time_ = milliseconds();
   display.Clear();
   lcd.SetCustomCharMapRes(&chr_special_characters[0], 7, 1);
   RedrawScreen();
@@ -468,7 +487,53 @@ void Ui::RedrawBootScreen() {
 }
 
 /* static */
+uint32_t Ui::ScreensaverDelayMs() {
+  // Always valid: settings out of range are not loaded.
+  uint8_t delay = signal_generator.data().gate.screensaver >>
+      kScreensaverDelayShift;
+  return pgm_read_byte(&screensaver_delay_minutes[delay]) * 60000UL;
+}
+
+/* static */
+void Ui::RedrawScreensaver() {
+  static const uint8_t kTextSize = 11;
+  static const uint8_t kNumColumns = kLcdWidth - kTextSize + 1;
+  uint8_t mode = signal_generator.data().gate.screensaver &
+      kScreensaverModeMask;
+  uint32_t elapsed = milliseconds() - input_time_ - ScreensaverDelayMs();
+  char lines[kLcdHeight][kLcdWidth + 1];
+  memset(lines, ' ', sizeof(lines));
+  lines[0][kLcdWidth] = lines[1][kLcdWidth] = '\0';
+  if (mode == SCREENSAVER_TEXT) {
+    // Goes right on one line, then left on the other one.
+    uint16_t step = elapsed / kScreensaverTextStepMs;
+    uint8_t phase = step % (2 * (kNumColumns - 1));
+    uint8_t column = phase < kNumColumns - 1 ? phase :
+        2 * (kNumColumns - 1) - phase;
+    uint8_t row = (step / (kNumColumns - 1)) & 1;
+    memcpy_P(&lines[row][column], PSTR("Forestcaver"), kTextSize);
+  } else if (mode == SCREENSAVER_ANIMATION) {
+    // A sine wave which moves to the left, over both lines.
+    uint8_t phase = elapsed / kScreensaverAnimationStepMs;
+    for (uint8_t i = 0; i < kLcdWidth; ++i) {
+      uint8_t height = pgm_read_byte(
+          &screensaver_wave[(i + phase) & (kLcdWidth - 1)]);
+      uint8_t row = height < 3 ? 1 : 0;
+      lines[row][i] = pgm_read_byte(
+          &screensaver_wave_characters[height < 3 ? height : height - 3]);
+    }
+  }
+  // SCREENSAVER_BLANK: nothing.
+  display.Print(0, lines[0]);
+  display.Print(1, lines[1]);
+}
+
+/* static */
 void Ui::RedrawScreen() {
+  if (screensaver_visible_) {
+    RedrawScreensaver();
+    return;
+  }
   if (boot_screen_visible_) {
     RedrawBootScreen();
     return;
@@ -774,7 +839,15 @@ void Ui::DoEvents() {
     Event e = queue_.PullEvent();
     queue_.Touch();
     redraw = true;
-    
+    input_time_ = milliseconds();
+
+    if (screensaver_visible_) {
+      // The first event only ends the screensaver: the screen did not show what
+      // it would change.
+      screensaver_visible_ = false;
+      continue;
+    }
+
     if (boot_screen_visible_ && e.control_type != CONTROL_SWITCH) {
       // The encoder only skips the boot screen: the line it would change is not
       // visible yet.
@@ -816,7 +889,21 @@ void Ui::DoEvents() {
     redraw = true;
   }
 
-  if (queue_.idle_time_ms() > 1000) {
+  uint8_t screensaver = signal_generator.data().gate.screensaver &
+      kScreensaverModeMask;
+  if (!screensaver_visible_ && screensaver != SCREENSAVER_OFF &&
+      page_ < UI_PAGE_AUDIO_IN && !editing_ && !guide_step_ &&
+      !boot_screen_visible_ &&
+      milliseconds() - input_time_ > ScreensaverDelayMs()) {
+    // Not on the measurement pages: their readings change without any event.
+    screensaver_visible_ = true;
+    title_visible_ = false;
+    redraw = true;
+  }
+
+  // The screensaver is drawn often enough to move at each of its steps.
+  if (queue_.idle_time_ms() > 1000 || (screensaver_visible_ &&
+      queue_.idle_time_ms() > kScreensaverRedrawMs)) {
     queue_.Touch();
     redraw = true;
   }
@@ -842,7 +929,7 @@ void Ui::DoEvents() {
   // are full before each line: a slower screen is better than gaps.
   if (pending_lines && (signal_generator.buffers_full() ||
       milliseconds() - pending_time > kMaxDrawDelayMs)) {
-    if (title_visible_ || guide_step_) {
+    if (title_visible_ || guide_step_ || screensaver_visible_) {
       display.Clear();
       RedrawScreen();
       pending_lines = 0;

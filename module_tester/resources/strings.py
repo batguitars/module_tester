@@ -174,4 +174,18 @@ sure?
 
 chan.
 reset
+
+saver
+text
+anim.
+blank
+off
+
+delay
+1min
+2min
+5min
+10min
+30min
+1h
 """

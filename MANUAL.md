@@ -65,7 +65,19 @@ still be edited: click to see the value.
 |---|---|
 | `midi` | `on`: follow the MIDI clock. `resol.`, `divide` and `pulse` still apply |
 | `chan.` | MIDI channel used by all the MIDI functions, or `all` |
+| `saver` | Screensaver: `text`, `anim.` (a moving wave), `blank` or `off`. See below |
+| `delay` | Time without any action before the screensaver: 1, 2, 5, 10 (default) or 30 minutes, or 1 hour |
 | `reset` | **Click** twice (`sure?`) to restore the default settings. The CV calibration and the presets are kept |
+
+**Screensaver.** After the `delay` (10 minutes by default) without a button or the
+encoder, the screen shows `Forestcaver` moving slowly, a moving wave, or nothing, as
+chosen with `saver`. The backlight stays on: the module can't switch it off. The outputs
+don't change. The first press of a button, click or turn only brings the screen back; it
+doesn't change anything. It never starts on the Audio in and Gate in pages, so that a
+measurement can be watched, nor while a value is edited or the calibration guide is
+used. Both settings are part of the presets. Older firmware ignores the saved settings and presets in which `saver` is not
+`text` or `delay` is not 10 minutes (it uses its default settings instead), so set them
+back before going back to an older version.
 
 ### PRESETS
 

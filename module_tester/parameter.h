@@ -37,10 +37,18 @@ enum Unit {
   UNIT_MIDI_CHANNEL
 };
 
+// Offsets of the two settings in DOMAIN_SCREENSAVER.
+enum ScreensaverSetting {
+  SCREENSAVER_SETTING_MODE,
+  SCREENSAVER_SETTING_DELAY
+};
+
 enum Domain {
   DOMAIN_SIGNAL_GENERATOR,
   DOMAIN_FREQUENCY_COUNTER = 0x40,
   DOMAIN_PULSE_COUNTER = 0x80,
+  // The two settings of the screensaver share a byte of the signal generator.
+  DOMAIN_SCREENSAVER = 0xc0,
   DOMAIN_OFFSET_MASK = 0x3f
 };
 
@@ -52,6 +60,8 @@ enum GlobalParameter {
   PRM_CLOCK_PULSE_DURATION,
   PRM_CLOCK_MIDI_MODE,
   PRM_MIDI_CHANNEL,
+  PRM_SCREENSAVER,
+  PRM_SCREENSAVER_DELAY,
   PRM_RESET_SETTINGS,
   
   PRM_GATE_PERIOD,

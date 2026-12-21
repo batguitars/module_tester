@@ -3,6 +3,9 @@
 #   make -f tests/makefile simulator   .hex files of the 644 and 644P, which have
 #                                      to be built before, in a simulator. Needs
 #                                      the packages libsimavr-dev and libelf-dev.
+#   make -f tests/makefile screen      The module in the simulator, on the screen
+#                                      of the terminal, used with the keyboard.
+#                                      CHIP=644p for the other .hex file.
 
 BUILD_DIR      = build/tests/
 CXX            = g++
@@ -16,7 +19,7 @@ TEST           = $(BUILD_DIR)signal_generator_test
 SOURCES        = tests/signal_generator_test.cc module_tester/resources.cc
 HEADERS        = $(wildcard module_tester/*.h tests/stubs/*/*.h)
 
-.PHONY: test simulator
+.PHONY: test simulator screen
 
 test:	$(TEST)
 		$(TEST)
@@ -37,7 +40,28 @@ simulator_%:	$(SIMULATOR_TEST)
 			build/module_tester_bootloader_$*/module_tester_bootloader.hex \
 			build/module_tester_$*/module_tester.syx
 
-$(SIMULATOR_TEST):	$(wildcard tests/simulator/*) tests/makefile
+SIMULATOR_SOURCES = $(filter-out tests/simulator/screen.cc, \
+			$(wildcard tests/simulator/*.cc))
+
+$(SIMULATOR_TEST):	$(SIMULATOR_SOURCES) $(wildcard tests/simulator/*.h) \
+			tests/makefile
 		mkdir -p $(BUILD_DIR)
 		$(CXX) -std=gnu++11 -g -O2 -Wall -I. -o $@ \
-			tests/simulator/*.cc -lsimavr -lelf
+			$(SIMULATOR_SOURCES) -lsimavr -lelf
+
+SCREEN         = $(BUILD_DIR)screen
+CHIP           ?= 644
+
+# The EEPROM is kept between runs, in build/tests/eeprom_<chip>.bin: delete it
+# to start with an erased one.
+screen:	$(SCREEN)
+		$(AVRLIB_TOOLS_PATH)avr-nm build/module_tester_$(CHIP)/module_tester.elf \
+			> $(BUILD_DIR)symbols_$(CHIP).txt
+		$(SCREEN) atmega$(CHIP) build/module_tester_$(CHIP)/module_tester.hex \
+			$(BUILD_DIR)symbols_$(CHIP).txt $(BUILD_DIR)eeprom_$(CHIP).bin
+
+$(SCREEN):	tests/simulator/screen.cc tests/simulator/module.cc \
+			tests/simulator/module.h tests/makefile
+		mkdir -p $(BUILD_DIR)
+		$(CXX) -std=gnu++11 -g -O2 -Wall -I. -o $@ \
+			tests/simulator/screen.cc tests/simulator/module.cc -lsimavr -lelf

@@ -20,7 +20,8 @@ static const Page pages[] = {
     ">tempo       120|>resol.  24 ppqn|>divide        1|>swing        50|"
     ">pulse       5ms" },
   { BUTTON_CLOCK_OUT, 0x01, "SETUP        2/3",
-    ">midi        off|>chan.       all|#reset     click" },
+    ">midi        off|>chan.       all|>saver      text|>delay     10min|"
+    "#reset     click" },
   { BUTTON_CLOCK_OUT, 0x01, "PRESETS      3/3",
     ">slot    1 empty|#load      click|#save      click" },
   { BUTTON_GATE_OUT, 0x02, "GATE         1/3",
@@ -87,6 +88,8 @@ static const struct {
   { "CLOCK", "pulse", kPulses },
   { "SETUP", "midi", "off,on" },
   { "SETUP", "chan.", "all,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16" },
+  { "SETUP", "saver", "text,anim.,blank,off" },
+  { "SETUP", "delay", "1min,2min,5min,10min,30min,1h" },
   { "GATE", "period", kPeriods },
   { "GATE", "pulse", kPulses },
   { "GATE", "source", "period,cv step,manual" },
@@ -495,6 +498,163 @@ static void TestRandomActions() {
   CheckHealth(restarted, "restart after random actions");
 }
 
+// Screensaver ----------------------------------------------------------------
+
+static const double kScreensaverDelayMs = 10 * 60 * 1000;
+
+// The last button or encoder event was this long ago.
+static void SetIdleTime(Module* m, double ms) {
+  uint32_t now = m->ReadRam32(Symbol("_ZN6avrlib19timer0_millisecondsE"));
+  m->WriteRam32(Symbol("_ZN13module_tester2Ui11input_time_E"),
+      now - uint32_t(ms));
+}
+
+static bool IsScreensaver(const Module& m, const std::string& mode) {
+  std::string screen = m.screen();
+  if (mode == "blank") {
+    return screen == std::string(16, ' ') + "|" + std::string(16, ' ');
+  }
+  if (mode == "text") {
+    // On one line, and the other one is empty.
+    for (int row = 0; row < 2; ++row) {
+      std::string line = m.line(row);
+      size_t start = line.find("Forestcaver");
+      if (m.line(row ^ 1) == std::string(16, ' ') &&
+          start != std::string::npos &&
+          line == std::string(start, ' ') + "Forestcaver" +
+              std::string(16 - 11 - start, ' ')) {
+        return true;
+      }
+    }
+    return false;
+  }
+  // A wave over both lines: one character in each column.
+  for (int i = 0; i < 16; ++i) {
+    char top = m.line(0)[i];
+    char bottom = m.line(1)[i];
+    if ((top == ' ') == (bottom == ' ') ||
+        !strchr("_-'", top == ' ' ? bottom : top)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+static void TestScreensaver() {
+  Module m(chip, hex_file);
+  Start(&m);
+  WatchBuffers(&m);
+  // Text, the default: not before the delay.
+  SetIdleTime(&m, kScreensaverDelayMs - 1000);
+  m.Run(500);
+  CHECK(m.line(0) == ">tempo       120", "%s", m.screen().c_str());
+  m.Run(1000);
+  CHECK(IsScreensaver(m, "text"), "%s", m.screen().c_str());
+  // It moves.
+  std::string screen = m.screen();
+  m.Run(1000);
+  CHECK(IsScreensaver(m, "text") && m.screen() != screen, "%s",
+      m.screen().c_str());
+  for (int i = 0; i < 25; ++i) {
+    m.Run(1000);
+    CHECK(IsScreensaver(m, "text"), "%d: %s", i, m.screen().c_str());
+  }
+  // The encoder only ends it: the selected line is the same.
+  m.Turn(1);
+  m.Run(100);
+  CHECK(m.line(0) == ">tempo       120", "%s", m.screen().c_str());
+  CHECK(m.line(1) == "_resol.  24 ppqn", "%s", m.screen().c_str());
+  // The delay starts again.
+  SetIdleTime(&m, kScreensaverDelayMs - 2000);
+  m.Run(1000);
+  CHECK(m.line(0) == ">tempo       120", "%s", m.screen().c_str());
+  m.Run(1500);
+  CHECK(IsScreensaver(m, "text"), "%s", m.screen().c_str());
+  // A button too: the page is the same.
+  m.Press(BUTTON_GATE_OUT);
+  m.Run(100);
+  CHECK(m.line(0) == ">tempo       120", "%s", m.screen().c_str());
+  CHECK(m.leds() == 0x01, "%02x", m.leds());
+
+  CheckHealth(m, "before animation");
+  // Animation.
+  Set(&m, "SETUP", "saver", "anim.");
+  SetIdleTime(&m, kScreensaverDelayMs);
+  m.Run(500);
+  CHECK(IsScreensaver(m, "anim."), "%s", m.screen().c_str());
+  screen = m.screen();
+  m.Run(400);
+  CHECK(IsScreensaver(m, "anim.") && m.screen() != screen, "%s",
+      m.screen().c_str());
+  printf("  %s\n", m.screen().c_str());
+  m.Click();
+  m.Run(100);
+  CHECK(m.screen().find(">saver     anim.") != std::string::npos, "%s",
+      m.screen().c_str());
+
+  CheckHealth(m, "before blank");
+  // Blank.
+  CHECK(m.SetLine("saver", "blank"), "%s", m.screen().c_str());
+  SetIdleTime(&m, kScreensaverDelayMs);
+  m.Run(1500);
+  CHECK(IsScreensaver(m, "blank"), "%s", m.screen().c_str());
+  m.Turn(-1);
+  m.Run(100);
+  CHECK(m.screen().find(">saver     blank") != std::string::npos, "%s",
+      m.screen().c_str());
+
+  CheckHealth(m, "before off");
+  // Off.
+  CHECK(m.SetLine("saver", "off"), "%s", m.screen().c_str());
+  SetIdleTime(&m, kScreensaverDelayMs);
+  m.Run(1500);
+  CHECK(m.screen().find(">saver       off") != std::string::npos, "%s",
+      m.screen().c_str());
+  int row = m.SelectLine("delay");
+  CHECK(row >= 0 && m.line(row) == ">delay        --", "%s",
+      m.screen().c_str());
+
+  // Other delays: the shortest and the longest.
+  CHECK(m.SetLine("saver", "text"), "%s", m.screen().c_str());
+  CHECK(m.SetLine("delay", "1min"), "%s", m.screen().c_str());
+  SetIdleTime(&m, 60000 - 1000);
+  m.Run(500);
+  CHECK(!IsScreensaver(m, "text"), "%s", m.screen().c_str());
+  m.Run(1000);
+  CHECK(IsScreensaver(m, "text"), "%s", m.screen().c_str());
+  m.Turn(1);
+  CHECK(m.SetLine("delay", "1h"), "%s", m.screen().c_str());
+  SetIdleTime(&m, kScreensaverDelayMs);
+  m.Run(1500);
+  CHECK(!IsScreensaver(m, "text"), "%s", m.screen().c_str());
+  SetIdleTime(&m, 3600000 - 1000);
+  m.Run(500);
+  CHECK(!IsScreensaver(m, "text"), "%s", m.screen().c_str());
+  m.Run(1000);
+  CHECK(IsScreensaver(m, "text"), "%s", m.screen().c_str());
+  m.Turn(1);
+  CHECK(m.SetLine("delay", "10min"), "%s", m.screen().c_str());
+
+  CheckHealth(m, "before never on the measurement pages");
+  // Never on the measurement pages, nor while a value is edited.
+  CHECK(m.SetLine("saver", "text"), "%s", m.screen().c_str());
+  GoTo(&m, "FREQUENCY");
+  SetIdleTime(&m, kScreensaverDelayMs);
+  m.Run(1500);
+  CHECK(m.line(0) == ">freq     0.00Hz", "%s", m.screen().c_str());
+  GoTo(&m, "CLOCK");
+  m.Run(800);
+  m.Click();
+  SetIdleTime(&m, kScreensaverDelayMs);
+  m.Run(1500);
+  CHECK(m.line(0) == " tempo      >120", "%s", m.screen().c_str());
+  m.Click();
+  SetIdleTime(&m, kScreensaverDelayMs);
+  m.Run(1500);
+  CHECK(IsScreensaver(m, "text"), "%s", m.screen().c_str());
+  CheckHealth(m, "screensaver");
+}
+
 const Test interface_tests[] = {
   { "pages", TestPages },
   { "page memory", TestPageMemory },
@@ -503,5 +663,6 @@ const Test interface_tests[] = {
   { "measurement units", TestMeasurementUnits },
   { "encoder turns", TestEncoder },
   { "random actions", TestRandomActions },
+  { "screensaver", TestScreensaver },
   { NULL, NULL }
 };

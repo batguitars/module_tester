@@ -154,6 +154,9 @@ static void TestSettings() {
   SetTempo(&m, 133);
   GoTo(&m, BUTTON_CLOCK_OUT, "SETUP");
   Set(&m, "chan.", "7");
+  // Both share a byte.
+  Set(&m, "saver", "blank");
+  Set(&m, "delay", "2min");
   GoTo(&m, BUTTON_CV_OUT, "CV");
   Set(&m, "mode", "fixed");
   Set(&m, "level", "+2.10V");
@@ -176,6 +179,8 @@ static void TestSettings() {
   CheckTempo(&restarted, 133);
   GoTo(&restarted, BUTTON_CLOCK_OUT, "SETUP");
   CHECK_LINE(&restarted, "chan.", "7");
+  CHECK_LINE(&restarted, "saver", "blank");
+  CHECK_LINE(&restarted, "delay", "2min");
   GoTo(&restarted, BUTTON_CV_OUT, "CV");
   CHECK_LINE(&restarted, "mode", "fixed");
   CHECK_LINE(&restarted, "level", "+2.10V");

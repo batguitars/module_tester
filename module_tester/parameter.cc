@@ -184,6 +184,14 @@ static const prog_Parameter parameters[] PROGMEM = {
     UNIT_MIDI_CHANNEL, 0, 16,
     STR_CHAN_ },
 
+  { DOMAIN_SCREENSAVER | SCREENSAVER_SETTING_MODE,
+    STR_TEXT, SCREENSAVER_TEXT, SCREENSAVER_OFF,
+    STR_SAVER },
+
+  { DOMAIN_SCREENSAVER | SCREENSAVER_SETTING_DELAY,
+    STR_1MIN, SCREENSAVER_DELAY_1_MIN, SCREENSAVER_DELAY_1_H,
+    STR_DELAY },
+
   // Not a value: clicking twice on it restores the default settings.
   { SG_PRM_RESET_CONFIRM,
     STR_CLICK, 0, 1,
@@ -218,9 +226,10 @@ static const prog_Parameter parameters[] PROGMEM = {
     UNIT_5_PERCENT, 0, 20,
     STR_PROB_ },
 
-  // Not a value: clicking on it fires the burst.
-  { SG_PRM_GATE_PADDING,
-    STR_CLICK, 0, 0,
+  // Not a value: clicking on it fires the burst. Shares the byte of "reset",
+  // which is always 0 on this page.
+  { SG_PRM_RESET_CONFIRM,
+    STR_CLICK, 0, 1,
     STR_FIRE },
 
   { SG_PRM_GATE_BURST,
@@ -346,6 +355,16 @@ const Parameter& ParameterManager::parameter(uint8_t index) {
 
 /* static */
 void ParameterManager::SetValue(const Parameter& parameter, uint8_t value) {
+  if ((parameter.offset & DOMAIN_SCREENSAVER) == DOMAIN_SCREENSAVER) {
+    uint8_t* screensaver = &signal_generator.mutable_data()->gate.screensaver;
+    if (parameter.offset == (DOMAIN_SCREENSAVER | SCREENSAVER_SETTING_MODE)) {
+      *screensaver = (*screensaver & ~kScreensaverModeMask) | value;
+    } else {
+      *screensaver = (*screensaver & kScreensaverModeMask) |
+          (((value + 3) % kNumScreensaverDelays) << kScreensaverDelayShift);
+    }
+    return;
+  }
   uint8_t* bytes = static_cast<uint8_t*>(
       static_cast<void*>(signal_generator.mutable_data()));
   uint8_t offset = parameter.offset;
@@ -361,6 +380,18 @@ void ParameterManager::SetValue(const Parameter& parameter, uint8_t value) {
 
 /* static */
 uint8_t ParameterManager::GetValue(const Parameter& parameter) {
+  if ((parameter.offset & DOMAIN_SCREENSAVER) == DOMAIN_SCREENSAVER) {
+    uint8_t screensaver = signal_generator.data().gate.screensaver;
+    uint8_t delay = screensaver >> kScreensaverDelayShift;
+    if (delay >= kNumScreensaverDelays) {
+      // Out of the range of both: AllValid() rejects these settings.
+      return 0xff;
+    }
+    if (parameter.offset == (DOMAIN_SCREENSAVER | SCREENSAVER_SETTING_MODE)) {
+      return screensaver & kScreensaverModeMask;
+    }
+    return (delay + kNumScreensaverDelays - 3) % kNumScreensaverDelays;
+  }
   if (parameter.offset & DOMAIN_FREQUENCY_COUNTER) {
     const uint8_t* bytes = static_cast<const uint8_t*>(
       static_cast<const void*>(&frequency_counter.data()));
@@ -440,6 +471,9 @@ bool ParameterManager::IsUsed(uint8_t index) {
 
     case PRM_SYNTH_SWEEP:
       return audio_pitch;
+
+    case PRM_SCREENSAVER_DELAY:
+      return (s.gate.screensaver & kScreensaverModeMask) != SCREENSAVER_OFF;
 
     case PRM_SYNTH_ATTACK:
     case PRM_SYNTH_DECAY:

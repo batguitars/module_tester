@@ -60,6 +60,28 @@ enum Period {
   PERIOD_10_S
 };
 
+// What the screen shows after a long time without buttons or encoder.
+enum ScreensaverMode {
+  SCREENSAVER_TEXT,
+  SCREENSAVER_ANIMATION,
+  SCREENSAVER_BLANK,
+  SCREENSAVER_OFF,
+};
+
+// Delay of the screensaver, as shown. The byte stores (delay + 3) % 6, so that
+// 0, the value saved by older versions, is 10 minutes.
+enum ScreensaverDelay {
+  SCREENSAVER_DELAY_1_MIN,
+  SCREENSAVER_DELAY_2_MIN,
+  SCREENSAVER_DELAY_5_MIN,
+  SCREENSAVER_DELAY_10_MIN,
+  SCREENSAVER_DELAY_30_MIN,
+  SCREENSAVER_DELAY_1_H,
+};
+static const uint8_t kNumScreensaverDelays = 6;
+static const uint8_t kScreensaverModeMask = 0x03;
+static const uint8_t kScreensaverDelayShift = 2;
+
 enum GateMidiMode {
   GATE_MIDI_MODE_OFF,
   GATE_MIDI_MODE_GATE,
@@ -196,7 +218,11 @@ struct GateSettings {
   Period period;
   PulseDuration pulse_duration;
   GateMidiMode midi_mode;
-  uint8_t padding;
+  // Not a gate setting: this byte was unused (always 0) before the screensaver,
+  // so the settings saved by older versions keep their layout. Bits 0-1:
+  // ScreensaverMode; bits 2-4: delay (see ScreensaverDelay); 0 is text after
+  // 10 minutes.
+  uint8_t screensaver;
 };
 
 struct CvSettings {
@@ -260,7 +286,7 @@ enum SignalGeneratorParameter {
   SG_PRM_GATE_PERIOD,
   SG_PRM_GATE_PULSE_DURATION,
   SG_PRM_GATE_MIDI_MODE,
-  SG_PRM_GATE_PADDING,
+  SG_PRM_SCREENSAVER,
   
   SG_PRM_CV_MODE,
   SG_PRM_CV_PERIOD,

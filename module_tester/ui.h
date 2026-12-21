@@ -168,6 +168,8 @@ class Ui {
   static void PrintCursor(uint8_t control_id, char* line_buffer);
   static void ShowMessage(const prog_char* message);
   static void RedrawBootScreen();
+  static void RedrawScreensaver();
+  static uint32_t ScreensaverDelayMs();
   static void CancelReset();
    
   static uint8_t cycle_;
@@ -192,6 +194,9 @@ class Ui {
   static uint32_t title_time_;
   // Name and version, at power-on. title_visible_ is also true.
   static bool boot_screen_visible_;
+  // Shown after a long time without buttons or encoder, on the output pages.
+  static bool screensaver_visible_;
+  static uint32_t input_time_;
   static bool gate_;
   
   static int8_t scrolling_;

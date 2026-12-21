@@ -51,6 +51,7 @@ Module::Module(const std::string& chip, const std::string& hex_file,
       smallest_margin_(100),
       load_start_(0), interrupt_cycles_(0) {
   memset(lcd_, ' ', sizeof(lcd_));
+  memset(lcd_raw_, ' ', sizeof(lcd_raw_));
   avr_ = avr_make_mcu_by_name(chip.c_str());
   if (!avr_) {
     Fail("unknown chip");
@@ -352,6 +353,21 @@ avr_cycle_count_t Module::OnOverflow(
   return when + timer->period;
 }
 
+uint32_t Module::ReadRam32(uint16_t address) const {
+  // Little endian, as avr-gcc stores it.
+  uint32_t value = 0;
+  for (int i = 3; i >= 0; --i) {
+    value = (value << 8) | avr_->data[address + i];
+  }
+  return value;
+}
+
+void Module::WriteRam32(uint16_t address, uint32_t value) {
+  for (int i = 0; i < 4; ++i) {
+    avr_->data[address + i] = (value >> (8 * i)) & 0xff;
+  }
+}
+
 void Module::WatchBuffer(
     uint16_t read_ptr, uint16_t write_ptr, uint8_t size, int period) {
   Buffer buffer = { read_ptr, write_ptr, size, period, size };
@@ -440,6 +456,7 @@ void Module::OnLcdByte(bool is_data, uint8_t byte) {
     if (!lcd_cgram_) {
       lcd_[lcd_address_] = byte >= 2 && byte <= 6 ? "^_=#~"[byte - 2] :
           (byte < 32 || byte > 126 ? '*' : byte);
+      lcd_raw_[lcd_address_] = byte;
       lcd_address_ = (lcd_address_ + 1) & 0x7f;
     }
   } else if (byte & 0x80) {
@@ -449,6 +466,7 @@ void Module::OnLcdByte(bool is_data, uint8_t byte) {
     lcd_cgram_ = true;
   } else if (byte == 1) {
     memset(lcd_, ' ', sizeof(lcd_));
+    memset(lcd_raw_, ' ', sizeof(lcd_raw_));
     lcd_address_ = 0;
     lcd_cgram_ = false;
   } else if (byte == 2) {
@@ -459,6 +477,10 @@ void Module::OnLcdByte(bool is_data, uint8_t byte) {
 
 std::string Module::line(int row) const {
   return std::string(lcd_ + row * 64, 16);
+}
+
+std::string Module::raw_line(int row) const {
+  return std::string(lcd_raw_ + row * 64, 16);
 }
 
 // Shift registers of the buttons and LEDs on port C: enable on pin 4, data of

@@ -211,6 +211,17 @@ extern const prog_uint8_t wav_bandlimited_triangle_5[] PROGMEM;
 #define STR_SURE_ 132  // sure?
 #define STR_CHAN_ 133  // chan.
 #define STR_RESET 134  // reset
+#define STR_SAVER 135  // saver
+#define STR_TEXT 136  // text
+#define STR_ANIM_ 137  // anim.
+#define STR_BLANK 138  // blank
+#define STR_DELAY 140  // delay
+#define STR_1MIN 141  // 1min
+#define STR_2MIN 142  // 2min
+#define STR_5MIN 143  // 5min
+#define STR_10MIN 144  // 10min
+#define STR_30MIN 145  // 30min
+#define STR_1H 146  // 1h
 #define LUT_AUDIO_MIDI_NOTE 0
 #define LUT_AUDIO_MIDI_NOTE_SIZE 137
 #define LUT_ENVELOPE 1
