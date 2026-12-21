@@ -14,6 +14,7 @@ At power-on, the module shows the version of its firmware and the type of its ch
 
 | Version | Changes |
 |---|---|
+| v1.4 | Screensaver, with its type (`saver`: text, animation or blank) and its `delay` in SETUP. The module can be used in the simulator, on the screen of a terminal |
 | v1.3.1 | The clock is no longer up to 0.26% too fast with swing. The FREQUENCY page shows `----` instead of a wrong note below 8Hz and above 12.9kHz. More CPU time left with a fast signal on the audio input |
 | v1.3 | No more gaps in the audio and CV outputs with a fast signal on the audio input, or with the slowest settings. Version and chip shown at power-on |
 | v1.2 | Separate files for the ATmega644 and 644P, and SysEx files for the MIDI bootloader. More robust writes to the DAC, clicks of a worn encoder registered, calibration guide resumed after a restart |
